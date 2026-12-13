@@ -32,6 +32,16 @@ install.bat
 install.py
 piplist.txt
 
+# Dev helper scripts (not needed in repo)
+check_syntax.py
+check_imports.py
+check_structure.bat
+run_check.bat
+git_init.bat
+git_log.txt
+import_check.txt
+syntax_check.txt
+
 # OS
 .DS_Store
 Thumbs.db
