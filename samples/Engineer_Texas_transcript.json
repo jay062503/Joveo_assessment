@@ -1,0 +1,12 @@
+{
+  "role": "Engineer",
+  "location": "Texas",
+  "clarifying_questions": [
+    "What type of engineer? (e.g. software, civil, mechanical, electrical, chemical)",
+    "Which city in Texas, or the whole state? (e.g. Austin, Houston, Dallas, statewide)"
+  ],
+  "clarification_answers": "1. Software engineer  2. Austin, TX",
+  "postings_analysed": 50,
+  "retry_count": 0,
+  "error_log": []
+}

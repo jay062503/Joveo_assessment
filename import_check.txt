@@ -1,0 +1,11 @@
+OK: src.state.AgentState
+OK: src.schemas.MarketBrief
+OK: src.prompts.CLARIFY_SYSTEM
+OK: src.tools.search_jobs
+OK: src.llm.get_llm
+OK: src.nodes.node_intake
+OK: src.graph.compile_graph
+
+All imports OK.
+Graph compiled successfully.
+Nodes: ['__start__', 'intake', 'check_clarity', 'clarify', 'plan', 'fetch', 'broaden', 'analyse', 'write_brief']

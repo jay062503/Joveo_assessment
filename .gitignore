@@ -1,0 +1,41 @@
+# Environment
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+install_log.txt
+install.bat
+install.py
+piplist.txt
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Assessment document (do not commit per rules)
+*.pdf
+*Assessment*

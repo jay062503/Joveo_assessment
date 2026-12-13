@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Talent Market Scout Agent</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+  .container { max-width: 860px; margin: 0 auto; padding: 2rem 1rem; }
+  h1 { font-size: 1.8rem; font-weight: 700; color: #7c3aed; margin-bottom: 0.25rem; }
+  .subtitle { color: #94a3b8; margin-bottom: 2rem; font-size: 0.95rem; }
+  .card { background: #1e293b; border-radius: 12px; padding: 1.5rem;
+          border: 1px solid #334155; margin-bottom: 1.5rem; }
+  label { display: block; font-size: 0.85rem; color: #94a3b8;
+          margin-bottom: 0.4rem; font-weight: 500; }
+  input, select { width: 100%; background: #0f172a; border: 1px solid #475569;
+    border-radius: 8px; color: #e2e8f0; padding: 0.6rem 0.8rem;
+    font-size: 0.95rem; outline: none; transition: border 0.2s; }
+  input:focus, select:focus { border-color: #7c3aed; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  button { background: #7c3aed; color: white; border: none; border-radius: 8px;
+           padding: 0.75rem 2rem; font-size: 1rem; font-weight: 600; cursor: pointer;
+           transition: background 0.2s; }
+  button:hover { background: #6d28d9; }
+  button:disabled { background: #475569; cursor: not-allowed; }
+  .status { background: #0f172a; border-radius: 8px; padding: 1rem;
+            border-left: 3px solid #7c3aed; font-size: 0.9rem; color: #94a3b8;
+            min-height: 50px; }
+  .status.error { border-color: #ef4444; color: #fca5a5; }
+  .questions-box { background: #0f172a; border-radius: 8px; padding: 1.2rem;
+                   border: 1px solid #7c3aed; margin-top: 1rem; }
+  .questions-box h3 { color: #a78bfa; margin-bottom: 0.8rem; font-size: 1rem; }
+  .questions-box ol { padding-left: 1.2rem; color: #cbd5e1; line-height: 1.8; }
+  .answer-area { margin-top: 1rem; }
+  .answer-area textarea { width: 100%; background: #0f172a; border: 1px solid #475569;
+    border-radius: 8px; color: #e2e8f0; padding: 0.7rem 0.8rem;
+    font-size: 0.9rem; min-height: 80px; resize: vertical; outline: none; }
+  .answer-area textarea:focus { border-color: #7c3aed; }
+  .brief-output { white-space: pre-wrap; font-family: monospace; font-size: 0.82rem;
+                  color: #cbd5e1; background: #0f172a; border-radius: 8px;
+                  padding: 1.2rem; max-height: 60vh; overflow-y: auto;
+                  border: 1px solid #334155; }
+  .tab-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+  .tab { background: #334155; border: none; color: #94a3b8; padding: 0.4rem 1rem;
+         border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+  .tab.active { background: #7c3aed; color: white; }
+  .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px;
+           font-size: 0.75rem; font-weight: 600; }
+  .badge-high { background: #064e3b; color: #34d399; }
+  .badge-med  { background: #451a03; color: #fbbf24; }
+  .badge-low  { background: #450a0a; color: #f87171; }
+  .spinner { display: inline-block; width: 16px; height: 16px;
+             border: 2px solid #475569; border-top-color: #7c3aed;
+             border-radius: 50%; animation: spin 0.8s linear infinite;
+             vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none; }
+  .warnings { background: #1c1917; border-left: 3px solid #f59e0b;
+              padding: 0.8rem 1rem; border-radius: 8px; margin-top: 0.8rem;
+              font-size: 0.82rem; color: #fde68a; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔍 Talent Market Scout</h1>
+  <p class="subtitle">Powered by LangGraph · Human-in-the-loop · Real job data from Adzuna</p>
+
+  <!-- Input form -->
+  <div class="card" id="form-card">
+    <div class="row">
+      <div>
+        <label>Role *</label>
+        <input id="role" placeholder="e.g. Data Analyst" />
+      </div>
+      <div>
+        <label>Location *</label>
+        <input id="location" placeholder="e.g. Bangalore, Texas, London" />
+      </div>
+    </div>
+    <div class="row-3">
+      <div>
+        <label>Seniority</label>
+        <select id="seniority">
+          <option value="">Any</option>
+          <option value="entry">Entry level</option>
+          <option value="mid">Mid level</option>
+          <option value="senior">Senior</option>
+          <option value="lead">Lead / Principal</option>
+        </select>
+      </div>
+      <div>
+        <label>Work mode</label>
+        <select id="remote">
+          <option value="">Any</option>
+          <option value="remote">Remote</option>
+          <option value="on-site">On-site</option>
+          <option value="hybrid">Hybrid</option>
+        </select>
+      </div>
+      <div>
+        <label>Currency</label>
+        <select id="currency">
+          <option value="USD">USD</option>
+          <option value="GBP">GBP</option>
+          <option value="EUR">EUR</option>
+          <option value="INR">INR</option>
+          <option value="AUD">AUD</option>
+          <option value="CAD">CAD</option>
+        </select>
+      </div>
+    </div>
+    <button id="run-btn" onclick="startRun()">Generate Market Brief</button>
+  </div>
+
+  <!-- Status / progress -->
+  <div class="card hidden" id="status-card">
+    <div class="status" id="status-box"></div>
+
+    <!-- Clarification panel (shown on interrupt) -->
+    <div class="questions-box hidden" id="questions-panel">
+      <h3>📋 Clarification needed</h3>
+      <ol id="questions-list"></ol>
+      <div class="answer-area">
+        <label>Your answers (address each question):</label>
+        <textarea id="answers-input" placeholder="e.g. 1. Software engineer  2. Austin, TX"></textarea>
+        <div style="margin-top:0.6rem">
+          <button onclick="submitAnswers()">Submit Answers & Continue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Brief output -->
+  <div class="card hidden" id="brief-card">
+    <div class="tab-bar">
+      <button class="tab active" onclick="showTab('md')">Markdown</button>
+      <button class="tab" onclick="showTab('json')">JSON</button>
+    </div>
+    <div id="brief-md" class="brief-output"></div>
+    <div id="brief-json" class="brief-output hidden"></div>
+    <div class="warnings hidden" id="warnings-box"></div>
+  </div>
+</div>
+
+<script>
+let currentThreadId = null;
+
+function setStatus(msg, isError = false) {
+  const box = document.getElementById('status-box');
+  box.className = 'status' + (isError ? ' error' : '');
+  box.innerHTML = isError ? msg : `<span class="spinner"></span>${msg}`;
+}
+
+function showTab(tab) {
+  document.getElementById('brief-md').classList.toggle('hidden', tab !== 'md');
+  document.getElementById('brief-json').classList.toggle('hidden', tab !== 'json');
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    t.classList.toggle('active', (i === 0 && tab === 'md') || (i === 1 && tab === 'json'));
+  });
+}
+
+async function startRun() {
+  const role = document.getElementById('role').value.trim();
+  const location = document.getElementById('location').value.trim();
+  if (!role || !location) { alert('Role and Location are required.'); return; }
+
+  document.getElementById('run-btn').disabled = true;
+  document.getElementById('status-card').classList.remove('hidden');
+  document.getElementById('brief-card').classList.add('hidden');
+  document.getElementById('questions-panel').classList.add('hidden');
+  setStatus('Starting agent…');
+
+  try {
+    const res = await fetch('/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role,
+        location,
+        seniority: document.getElementById('seniority').value,
+        remote: document.getElementById('remote').value,
+        currency: document.getElementById('currency').value,
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Server error');
+    currentThreadId = data.thread_id;
+    handleResponse(data);
+  } catch (err) {
+    setStatus('Error: ' + err.message, true);
+    document.getElementById('run-btn').disabled = false;
+  }
+}
+
+function handleResponse(data) {
+  if (data.status === 'awaiting_clarification') {
+    setStatus('Agent paused — needs your input');
+    const list = document.getElementById('questions-list');
+    list.innerHTML = '';
+    (data.questions || []).forEach(q => {
+      const li = document.createElement('li');
+      li.textContent = q;
+      list.appendChild(li);
+    });
+    document.getElementById('questions-panel').classList.remove('hidden');
+  } else if (data.status === 'complete') {
+    showBrief(data);
+  }
+}
+
+async function submitAnswers() {
+  const answers = document.getElementById('answers-input').value.trim();
+  if (!answers) { alert('Please provide answers.'); return; }
+  document.getElementById('questions-panel').classList.add('hidden');
+  setStatus('Resuming agent with your answers…');
+  try {
+    const res = await fetch(`/resume/${currentThreadId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Server error');
+    handleResponse(data);
+  } catch (err) {
+    setStatus('Error: ' + err.message, true);
+    document.getElementById('run-btn').disabled = false;
+  }
+}
+
+function showBrief(data) {
+  document.getElementById('status-card').classList.add('hidden');
+  document.getElementById('brief-card').classList.remove('hidden');
+  document.getElementById('brief-md').textContent = data.brief_markdown || '(no markdown)';
+  document.getElementById('brief-json').textContent = JSON.stringify(
+    JSON.parse(data.brief_json || '{}'), null, 2
+  );
+  const warnings = data.error_log || [];
+  const wbox = document.getElementById('warnings-box');
+  if (warnings.length) {
+    wbox.classList.remove('hidden');
+    wbox.textContent = '⚠️ Warnings:\n' + warnings.map(w => '  • ' + w).join('\n');
+  }
+  document.getElementById('run-btn').disabled = false;
+}
+</script>
+</body>
+</html>

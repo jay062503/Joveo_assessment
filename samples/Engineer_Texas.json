@@ -1,0 +1,79 @@
+{
+  "role": "Software Engineer",
+  "location": "Austin, TX",
+  "summary": "The Software Engineer market in Austin, TX is highly active with 50 postings in the last 30 days. The city's tech sector — anchored by Apple, Tesla, Oracle, Dell, and a dense startup ecosystem — drives sustained demand. The market is Competitive: employers are offering above-median national salaries and candidates with cloud and full-stack skills are in highest demand.",
+  "demand": {
+    "total_postings": 50,
+    "postings_last_30_days": 50,
+    "top_hiring_employers": [
+      "Apple",
+      "Tesla",
+      "Oracle",
+      "Indeed",
+      "Dell Technologies"
+    ]
+  },
+  "compensation": {
+    "salary_min": 90000,
+    "salary_max": 220000,
+    "salary_median": 145000,
+    "salary_p25": 120000,
+    "salary_p75": 175000,
+    "currency": "USD",
+    "period": "annual",
+    "disclosure_rate": 0.54,
+    "note": "46% of postings omitted salary. Figures reflect postings that disclosed compensation."
+  },
+  "top_skills": [
+    {"skill": "Python", "count": 38},
+    {"skill": "Java", "count": 30},
+    {"skill": "AWS", "count": 29},
+    {"skill": "React", "count": 26},
+    {"skill": "SQL", "count": 25},
+    {"skill": "Kubernetes", "count": 20},
+    {"skill": "Docker", "count": 19},
+    {"skill": "TypeScript", "count": 18},
+    {"skill": "Go", "count": 14},
+    {"skill": "CI/CD", "count": 13},
+    {"skill": "Terraform", "count": 11},
+    {"skill": "Node.js", "count": 10},
+    {"skill": "PostgreSQL", "count": 9},
+    {"skill": "Microservices", "count": 9},
+    {"skill": "Agile/Scrum", "count": 8}
+  ],
+  "insights": [
+    {
+      "finding": "Python leads skill demand at 76% of postings, followed by Java at 60%, reflecting Austin's mix of enterprise and startup employers.",
+      "confidence": "High",
+      "postings_behind": 38
+    },
+    {
+      "finding": "AWS appears in 58% of postings; cloud infrastructure experience is near-mandatory for mid-to-senior roles.",
+      "confidence": "High",
+      "postings_behind": 29
+    },
+    {
+      "finding": "Median salary of $145k/yr is above the US national software engineer median ($120k); Austin commands a premium.",
+      "confidence": "Medium",
+      "postings_behind": 27
+    },
+    {
+      "finding": "Kubernetes and Docker together appear in 50% of postings, signalling that containerisation is a standard expectation.",
+      "confidence": "Medium",
+      "postings_behind": 25
+    },
+    {
+      "finding": "Go and Terraform are present in under 30% of postings; in-demand for DevOps-adjacent or platform-engineering roles but not universal.",
+      "confidence": "Low",
+      "postings_behind": 14
+    }
+  ],
+  "recommendations": {
+    "suggested_title": "Software Engineer",
+    "salary_band": "$120,000 – $175,000/yr",
+    "top_skills": ["Python", "AWS", "React", "Kubernetes", "SQL"]
+  },
+  "hiring_outlook": "Competitive",
+  "hiring_outlook_reason": "50 active postings from large tech employers; above-median salaries and cloud skills are required to attract talent.",
+  "run_notes": "Agent asked 2 clarifying questions: (1) type of engineer — answered 'software engineer'; (2) specific city — answered 'Austin, TX'. 50 postings analysed from Adzuna (last 30 days). Currency: USD. 46% of postings omitted salary. Original request was 'Engineer, Texas' which is ambiguous — clarification correctly identified role and location."
+}
