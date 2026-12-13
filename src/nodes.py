@@ -13,7 +13,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, AIMessage
+from langchain_core.tools import BaseTool
 from langgraph.types import interrupt
 
 from .llm import get_llm
@@ -24,12 +25,17 @@ from .prompts import (
     BRIEF_USER,
     CLARIFY_SYSTEM,
     CLARIFY_USER,
+    FETCH_SYSTEM,
+    FETCH_USER,
     PLAN_SYSTEM,
     PLAN_USER,
 )
 from .schemas import MarketBrief
 from .state import AgentState
 from .tools import get_job_count, search_jobs
+
+# All tools the LLM is allowed to call
+ALL_TOOLS: list[BaseTool] = [search_jobs, get_job_count]
 
 logger = logging.getLogger(__name__)
 
@@ -199,47 +205,87 @@ def node_plan(state: AgentState) -> dict:
     return {"search_plan": plan}
 
 
-# ─── Node 5: fetch postings ───────────────────────────────────────────────────
+# ─── Node 5: fetch postings (LLM-driven tool calling) ────────────────────────
 
 def node_fetch(state: AgentState) -> dict:
     """
-    Use the search_jobs tool to fetch real postings.
-    Deduplicates by posting ID.
+    Bind the jobs tools to the LLM and let the model decide which searches to
+    run, in what order, and with what arguments.  Execution loop:
+      1. Send the search plan + tool schemas to the LLM.
+      2. The LLM emits tool_calls (search_jobs / get_job_count).
+      3. We execute each tool call and feed results back as ToolMessages.
+      4. Repeat until the LLM stops calling tools (content response).
+    Deduplicates by posting ID across all calls.
     """
     plan = state.get("search_plan", {})
-    variants: list[str] = plan.get("title_variants", [state.get("role", "")])
-    location: str = plan.get("location", state.get("location", ""))
-    days: int = plan.get("date_range_days", 30)
-    target: int = plan.get("target_count", 50)
     errors: list[str] = list(state.get("error_log", []))
 
+    # Carry over postings from a prior (broadened) fetch attempt
     seen_ids: set[str] = set()
-    # Carry over any postings from a previous (broadened) fetch attempt
     postings: list[dict] = list(state.get("postings", []))
     for p in postings:
         seen_ids.add(p.get("id", ""))
 
-    # Try each title variant until we hit the target
-    for variant in variants:
-        if len(postings) >= target:
+    # Build a tool-bound LLM
+    llm = get_llm()
+    llm_with_tools = llm.bind_tools(ALL_TOOLS)
+
+    # Seed the conversation with the search plan
+    messages: list = [
+        SystemMessage(content=FETCH_SYSTEM),
+        HumanMessage(content=FETCH_USER.format(
+            search_plan=json.dumps(plan, indent=2),
+            existing_count=len(postings),
+        )),
+    ]
+
+    # Agentic tool-calling loop — cap at 8 rounds to prevent runaway
+    for _round in range(8):
+        response = llm_with_tools.invoke(messages)
+        messages.append(response)
+
+        # No tool calls → model is done
+        if not getattr(response, "tool_calls", None):
             break
-        try:
-            batch = search_jobs.invoke(
-                {
-                    "query": variant,
-                    "location": location,
-                    "results_per_page": min(50, target - len(postings) + 10),
-                    "max_days_old": days,
-                }
+
+        # Execute every tool call the model requested
+        for tc in response.tool_calls:
+            tool_name = tc["name"]
+            tool_args = tc["args"]
+            tool_id   = tc["id"]
+
+            tool_map = {t.name: t for t in ALL_TOOLS}
+            if tool_name not in tool_map:
+                tool_result = f"Unknown tool: {tool_name}"
+                errors.append(tool_result)
+            else:
+                try:
+                    raw_result = tool_map[tool_name].invoke(tool_args)
+                    # search_jobs returns a list of posting dicts
+                    if tool_name == "search_jobs" and isinstance(raw_result, list):
+                        new_count = 0
+                        for p in raw_result:
+                            pid = p.get("id", "")
+                            if pid and pid not in seen_ids:
+                                seen_ids.add(pid)
+                                postings.append(p)
+                                new_count += 1
+                        tool_result = (
+                            f"search_jobs returned {len(raw_result)} postings; "
+                            f"{new_count} new after dedup. "
+                            f"Total so far: {len(postings)}."
+                        )
+                    else:
+                        # get_job_count or unexpected shape — just serialise
+                        tool_result = json.dumps(raw_result, default=str)
+                except Exception as exc:
+                    tool_result = f"Tool error: {exc}"
+                    errors.append(f"Tool '{tool_name}' error: {exc}")
+                    logger.warning("Tool call error (%s): %s", tool_name, exc)
+
+            messages.append(
+                ToolMessage(content=str(tool_result), tool_call_id=tool_id)
             )
-            for p in batch:
-                pid = p.get("id", "")
-                if pid and pid not in seen_ids:
-                    seen_ids.add(pid)
-                    postings.append(p)
-        except Exception as exc:
-            errors.append(f"Fetch error for '{variant}': {exc}")
-            logger.warning("Fetch error: %s", exc)
 
     return {
         "postings": postings,

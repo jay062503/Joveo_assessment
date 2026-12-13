@@ -97,3 +97,23 @@ Retry count: {retry_count}
 Error log: {error_log}
 
 Produce the MarketBrief JSON."""
+
+
+FETCH_SYSTEM = """You are a talent-market research assistant with access to two tools:
+- search_jobs: fetches real job postings from Adzuna by keyword and location
+- get_job_count: returns the total count of matching jobs (use this first to gauge market size)
+
+Your task: execute the search plan below by calling search_jobs one or more times
+(using different title_variants and location combinations as listed in the plan).
+Continue calling the tool until you have gathered approximately the target_count of postings,
+or until you have tried all title variants.
+When you are done fetching, respond with a plain confirmation message (no tool calls)
+summarising how many postings were retrieved."""
+
+FETCH_USER = """Search plan:
+{search_plan}
+
+Postings already collected from a prior attempt: {existing_count}
+
+Execute the search plan now. Call search_jobs for each title variant listed.
+Aim to reach the target_count. When done, confirm with a short summary."""
