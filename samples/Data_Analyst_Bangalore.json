@@ -1,84 +1,110 @@
 {
   "role": "Data Analyst",
   "location": "Bangalore",
-  "summary": "The Data Analyst market in Bangalore is active and competitive, with 47 postings observed in the past 30 days. Demand is concentrated in mid-to-senior profiles with strong SQL and Python skills. Salary ranges vary widely due to company size, but the market is broadly Competitive.",
+  "summary": "Found 50 postings for Data Analyst in Bangalore. Data gathered from Adzuna. Analysis produced via programmatic fallback because LLM brief generation failed.",
   "demand": {
-    "total_postings": 47,
-    "postings_last_30_days": 47,
+    "total_postings": 50,
+    "postings_last_30_days": 50,
     "top_hiring_employers": [
-      "Infosys",
-      "Wipro",
-      "Accenture",
-      "Amazon",
-      "Flipkart"
+      "Cisco",
+      "Schneider Electric",
+      "Oracle",
+      "Infosys Limited",
+      "Natwest Group"
     ]
   },
   "compensation": {
-    "salary_min": 500000,
-    "salary_max": 1800000,
-    "salary_median": 950000,
-    "salary_p25": 700000,
-    "salary_p75": 1300000,
+    "salary_min": 1100000.0,
+    "salary_max": 1800000.0,
+    "salary_median": 1450000.0,
+    "salary_p25": 1100000.0,
+    "salary_p75": 1800000.0,
     "currency": "INR",
     "period": "annual",
-    "disclosure_rate": 0.42,
-    "note": "58% of postings did not disclose salary; ranges are directional."
+    "disclosure_rate": 0.02,
+    "note": null
   },
   "top_skills": [
-    {"skill": "SQL", "count": 41},
-    {"skill": "Python", "count": 35},
-    {"skill": "Excel", "count": 29},
-    {"skill": "Tableau", "count": 22},
-    {"skill": "Power BI", "count": 20},
-    {"skill": "Statistics", "count": 17},
-    {"skill": "Data Visualization", "count": 15},
-    {"skill": "Machine Learning", "count": 12},
-    {"skill": "R", "count": 10},
-    {"skill": "BigQuery", "count": 9},
-    {"skill": "Pandas", "count": 9},
-    {"skill": "Spark", "count": 7},
-    {"skill": "Looker", "count": 6},
-    {"skill": "dbt", "count": 5},
-    {"skill": "Airflow", "count": 4}
+    {
+      "skill": "ETL",
+      "count": 5
+    },
+    {
+      "skill": "Data Pipelines",
+      "count": 4
+    },
+    {
+      "skill": "Data Analytics",
+      "count": 3
+    },
+    {
+      "skill": "Data Engineering",
+      "count": 3
+    },
+    {
+      "skill": "Product Management",
+      "count": 3
+    },
+    {
+      "skill": "Analytics",
+      "count": 3
+    },
+    {
+      "skill": "AI",
+      "count": 3
+    },
+    {
+      "skill": "Machine Learning",
+      "count": 2
+    },
+    {
+      "skill": "Digital",
+      "count": 2
+    },
+    {
+      "skill": "Finance",
+      "count": 2
+    },
+    {
+      "skill": "Apache Iceberg",
+      "count": 2
+    },
+    {
+      "skill": "Oracle Cloud Infrastructure",
+      "count": 2
+    },
+    {
+      "skill": "migration",
+      "count": 2
+    },
+    {
+      "skill": "validation",
+      "count": 2
+    },
+    {
+      "skill": "GenAI",
+      "count": 2
+    }
   ],
   "insights": [
     {
-      "finding": "SQL is required or preferred in 87% of postings, making it the single most critical skill for this role.",
-      "confidence": "High",
-      "postings_behind": 41
-    },
-    {
-      "finding": "Python appears in 74% of postings, often alongside SQL, suggesting employers expect both scripting and query skills.",
-      "confidence": "High",
-      "postings_behind": 35
-    },
-    {
-      "finding": "Tableau and Power BI together appear in 89% of postings that mention any BI tool, indicating strong BI tool demand.",
-      "confidence": "High",
-      "postings_behind": 42
-    },
-    {
-      "finding": "Median annual salary is approximately INR 9.5L, with the middle 50% between INR 7L and INR 13L.",
-      "confidence": "Medium",
-      "postings_behind": 20
-    },
-    {
-      "finding": "Machine learning skills are requested in 26% of postings, suggesting some employers want analyst-adjacent data science capability.",
-      "confidence": "Medium",
-      "postings_behind": 12
-    },
-    {
-      "finding": "dbt and Airflow appear in fewer than 15% of postings; modern data-stack tools are niche but growing in demand.",
+      "finding": "Found 50 postings. Brief generated via fallback.",
       "confidence": "Low",
-      "postings_behind": 9
+      "postings_behind": 50
     }
   ],
   "recommendations": {
     "suggested_title": "Data Analyst",
-    "salary_band": "INR 7,00,000 – 13,00,000/yr",
-    "top_skills": ["SQL", "Python", "Tableau", "Power BI", "Excel"]
+    "salary_band": "1100000.0\u20131800000.0 INR/yr",
+    "top_skills": [
+      "ETL",
+      "Data Pipelines",
+      "Data Analytics",
+      "Data Engineering",
+      "Product Management"
+    ]
   },
   "hiring_outlook": "Competitive",
-  "hiring_outlook_reason": "47 active postings with large employers competing; SQL/Python fluency is table-stakes and pay bands vary widely.",
-  "run_notes": "No clarifying questions were needed. 47 postings analysed from Adzuna (last 30 days). Currency set to INR. 58% of postings omitted salary data; compensation figures are directional. Assumed 'Bangalore' maps to India (Adzuna country code: in)."
+  "hiring_outlook_reason": "Based on posting count only; full analysis unavailable.",
+  "run_notes": "Errors: Analysis batch 1 error: LLM returned an empty response; Analysis batch 5 error: LLM returned an empty response; Groq JSON output failed: Could not parse JSON from LLM response: {\n  \"role\": \"Data Analyst\",\n  \"location\": \"Bangalore\",\n  \"summary\": \"The Bangalore data analyst market shows steady demand with 50 recent postings, dominated by tech and industrial firms. Salary offers range from 1.1M to 1.8M INR, but compensation disclosures are rare. Key skills focus on ETL, data pipelines, and analytics.\",\n  \"demand\": {\n    \"total_postings\": 50,\n    \"postings_last_30_days\": 50,\n    \"top_hiring_employers\": [\n      \"Cisco\",\n      \"Schneider Electric\",\n      \"Oracle\",\n      \"Inf. Retry count: 0."
 }

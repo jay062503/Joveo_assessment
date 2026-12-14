@@ -1,31 +1,37 @@
 """
 All system and user prompt templates used by the agent nodes.
 Keeping them here makes them easy to review, tune, and version.
+
+Prompts are written to work reliably with Llama 3.3 70b (Groq) as the
+primary model, and also with OpenAI GPT models as a fallback.
 """
 
 CLARIFY_SYSTEM = """You are a talent-market research assistant helping a customer success manager.
 A hiring request has come in that is ambiguous or missing key details.
-Your job is to ask the user 1–3 short, targeted clarifying questions — no more.
+Your job is to ask the user 1-3 short, targeted clarifying questions — no more.
 Focus only on what you genuinely need to run a useful market search.
-Return ONLY a JSON array of question strings, no other text.
-Example: ["What type of engineer? (software, civil, mechanical)", "Which city in Texas?"]"""
+
+IMPORTANT: Return ONLY a valid JSON array of question strings. No other text, no markdown, no explanation.
+Example output: ["What type of engineer? (software, civil, mechanical)", "Which city in Texas?"]"""
 
 CLARIFY_USER = """Hiring request: {raw_request}
 
 Identified ambiguities: {ambiguities}
 
-Write 1–3 clarifying questions as a JSON array."""
+Write 1-3 clarifying questions as a JSON array. Return ONLY the JSON array."""
 
 
 PLAN_SYSTEM = """You are a talent-market research assistant.
-Given a hiring request, produce a simple JSON search plan with these fields:
-- title_variants: list of 2–4 job title strings to search (from narrow to broad)
+Given a hiring request, produce a JSON search plan.
+
+IMPORTANT: Return ONLY valid JSON — no markdown fences, no explanation, no other text.
+
+The JSON must have exactly these fields:
+- title_variants: array of 2-4 job title strings to search (from narrow to broad)
 - location: exact location string to pass to the jobs API
 - date_range_days: integer, how many days back to search (default 30)
 - target_count: integer, how many postings you want to gather (default 50)
-- notes: any assumptions made
-
-Return ONLY valid JSON, no markdown fences."""
+- notes: any assumptions made (string)"""
 
 PLAN_USER = """Role: {role}
 Location: {location}
@@ -34,55 +40,86 @@ Remote/on-site: {remote}
 Currency: {currency}
 Clarification answers: {clarification_answers}
 
-Produce the search plan JSON."""
+Produce the search plan JSON. Return ONLY valid JSON."""
 
 
 ANALYSE_SYSTEM = """You are a labour-market analyst. You will receive a batch of job postings in JSON.
-Analyse them and return a JSON object with exactly these fields:
+Analyse them and return a JSON object.
 
-{{
-  "skills": {{"<skill_name>": <count>, ...}},
+IMPORTANT: Return ONLY valid JSON — no markdown fences, no explanation, no other text.
+
+The JSON must have exactly these fields:
+{
+  "skills": {"<skill_name>": <count>, ...},
   "salary_values": [<number>, ...],
-  "salary_period": "annual" | "hourly" | "monthly",
-  "employers": {{"<company>": <count>, ...}},
+  "salary_period": "annual",
+  "employers": {"<company>": <count>, ...},
   "posting_dates": ["<ISO-date>", ...]
-}}
+}
 
 Rules:
 - Count each skill at most once per posting.
-- Merge spelling variants (e.g. "Postgres" and "PostgreSQL" → "PostgreSQL").
-- Salary values: convert hourly to annual (*2080) and monthly to annual (*12) if mixed — note this in your analysis.
+- Merge spelling variants (e.g. "Postgres" and "PostgreSQL" -> "PostgreSQL").
+- Salary values: convert hourly to annual (*2080) and monthly to annual (*12) if mixed.
 - If no salary data is present, return "salary_values": [].
-- Return ONLY valid JSON, no markdown fences."""
+- salary_period should be "annual" unless all values are genuinely hourly or monthly."""
 
 ANALYSE_USER = """Postings batch ({n} postings):
-{postings_json}"""
+{postings_json}
+
+Return ONLY valid JSON with the specified fields."""
 
 
 BRIEF_SYSTEM = """You are a talent-market analyst writing a structured market brief for a customer success manager.
-You will receive aggregated analysis data and must produce a MarketBrief JSON object.
+You will receive aggregated analysis data and must produce a JSON object matching the MarketBrief schema.
 
-The MarketBrief schema:
-- role: string
-- location: string
-- summary: 2-3 sentences on the market
-- demand: {{total_postings, postings_last_30_days, top_hiring_employers (up to 5)}}
-- compensation: {{salary_min, salary_max, salary_median, salary_p25, salary_p75, currency, period, disclosure_rate, note}}
-- top_skills: [{{"skill": str, "count": int}}, ...] sorted by count descending, top 15
-- insights: list of {{"finding": str, "confidence": "High"|"Medium"|"Low", "postings_behind": int}}
-  Confidence thresholds:
-    High = evidence in >50% of postings
-    Medium = evidence in 20-50% of postings  
-    Low = evidence in <20% of postings
-- recommendations: {{suggested_title, salary_band, top_skills (top 5)}}
-- hiring_outlook: "Favourable" | "Competitive" | "Hard to fill"
+IMPORTANT: Return ONLY valid JSON — no markdown fences, no explanation, no other text.
+
+The JSON must match this schema exactly:
+{
+  "role": "string",
+  "location": "string",
+  "summary": "2-3 sentences on the market",
+  "demand": {
+    "total_postings": integer,
+    "postings_last_30_days": integer,
+    "top_hiring_employers": ["string", ...]
+  },
+  "compensation": {
+    "salary_min": number or null,
+    "salary_max": number or null,
+    "salary_median": number or null,
+    "salary_p25": number or null,
+    "salary_p75": number or null,
+    "currency": "string",
+    "period": "annual",
+    "disclosure_rate": number between 0 and 1,
+    "note": "string or null"
+  },
+  "top_skills": [{"skill": "string", "count": integer}, ...],
+  "insights": [{"finding": "string", "confidence": "High|Medium|Low", "postings_behind": integer}, ...],
+  "recommendations": {
+    "suggested_title": "string",
+    "salary_band": "string",
+    "top_skills": ["string", ...]
+  },
+  "hiring_outlook": "Favourable|Competitive|Hard to fill",
+  "hiring_outlook_reason": "one-line reason string",
+  "run_notes": "string"
+}
+
+Confidence thresholds:
+  High = evidence in >50% of postings
+  Medium = evidence in 20-50% of postings
+  Low = evidence in <20% of postings
+
+Hiring outlook guide:
   Favourable = many postings, low competition signal, standard pay sufficient
   Competitive = moderate-high postings, many employers competing for same profile
   Hard to fill = very few postings (scarce talent) or extremely high demand vs supply
-- hiring_outlook_reason: one-line reason
-- run_notes: questions asked/answered, total postings analysed, assumptions, data gaps
 
-Return ONLY valid JSON matching the schema above. No markdown fences."""
+top_skills: list of skills sorted by count descending, top 15 maximum.
+insights: 4-6 specific, evidence-backed findings."""
 
 BRIEF_USER = """Role: {role}
 Location: {location}
@@ -96,7 +133,7 @@ User answers: {answers}
 Retry count: {retry_count}
 Error log: {error_log}
 
-Produce the MarketBrief JSON."""
+Produce the MarketBrief JSON. Return ONLY valid JSON."""
 
 
 FETCH_SYSTEM = """You are a talent-market research assistant with access to two tools:
@@ -107,7 +144,7 @@ Your task: execute the search plan below by calling search_jobs one or more time
 (using different title_variants and location combinations as listed in the plan).
 Continue calling the tool until you have gathered approximately the target_count of postings,
 or until you have tried all title variants.
-When you are done fetching, respond with a plain confirmation message (no tool calls)
+When you are done fetching, respond with a plain text confirmation message (no tool calls)
 summarising how many postings were retrieved."""
 
 FETCH_USER = """Search plan:

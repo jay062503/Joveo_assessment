@@ -41,6 +41,23 @@ git_init.bat
 git_log.txt
 import_check.txt
 syntax_check.txt
+setup_and_check.py
+setup_check_result.txt
+run_setup.bat
+get_versions.py
+run_versions.bat
+versions*.txt
+api_check.txt
+run_api_check.bat
+*_log.txt
+env_check.txt
+final_commit*.bat
+cleanup*.bat
+show_log.bat
+test_keys.py
+import_check*.txt
+syntax_check*.txt
+setup_done.txt
 
 # OS
 .DS_Store

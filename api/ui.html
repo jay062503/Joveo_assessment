@@ -3,95 +3,328 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Talent Market Scout Agent</title>
+<title>Talent Market Scout</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-         background: #0f172a; color: #e2e8f0; min-height: 100vh; }
-  .container { max-width: 860px; margin: 0 auto; padding: 2rem 1rem; }
-  h1 { font-size: 1.8rem; font-weight: 700; color: #7c3aed; margin-bottom: 0.25rem; }
-  .subtitle { color: #94a3b8; margin-bottom: 2rem; font-size: 0.95rem; }
-  .card { background: #1e293b; border-radius: 12px; padding: 1.5rem;
-          border: 1px solid #334155; margin-bottom: 1.5rem; }
-  label { display: block; font-size: 0.85rem; color: #94a3b8;
-          margin-bottom: 0.4rem; font-weight: 500; }
-  input, select { width: 100%; background: #0f172a; border: 1px solid #475569;
-    border-radius: 8px; color: #e2e8f0; padding: 0.6rem 0.8rem;
-    font-size: 0.95rem; outline: none; transition: border 0.2s; }
-  input:focus, select:focus { border-color: #7c3aed; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
-  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
-  button { background: #7c3aed; color: white; border: none; border-radius: 8px;
-           padding: 0.75rem 2rem; font-size: 1rem; font-weight: 600; cursor: pointer;
-           transition: background 0.2s; }
-  button:hover { background: #6d28d9; }
-  button:disabled { background: #475569; cursor: not-allowed; }
-  .status { background: #0f172a; border-radius: 8px; padding: 1rem;
-            border-left: 3px solid #7c3aed; font-size: 0.9rem; color: #94a3b8;
-            min-height: 50px; }
-  .status.error { border-color: #ef4444; color: #fca5a5; }
-  .questions-box { background: #0f172a; border-radius: 8px; padding: 1.2rem;
-                   border: 1px solid #7c3aed; margin-top: 1rem; }
-  .questions-box h3 { color: #a78bfa; margin-bottom: 0.8rem; font-size: 1rem; }
-  .questions-box ol { padding-left: 1.2rem; color: #cbd5e1; line-height: 1.8; }
-  .answer-area { margin-top: 1rem; }
-  .answer-area textarea { width: 100%; background: #0f172a; border: 1px solid #475569;
-    border-radius: 8px; color: #e2e8f0; padding: 0.7rem 0.8rem;
-    font-size: 0.9rem; min-height: 80px; resize: vertical; outline: none; }
-  .answer-area textarea:focus { border-color: #7c3aed; }
-  .brief-output { white-space: pre-wrap; font-family: monospace; font-size: 0.82rem;
-                  color: #cbd5e1; background: #0f172a; border-radius: 8px;
-                  padding: 1.2rem; max-height: 60vh; overflow-y: auto;
-                  border: 1px solid #334155; }
-  .tab-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
-  .tab { background: #334155; border: none; color: #94a3b8; padding: 0.4rem 1rem;
-         border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
-  .tab.active { background: #7c3aed; color: white; }
-  .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px;
-           font-size: 0.75rem; font-weight: 600; }
-  .badge-high { background: #064e3b; color: #34d399; }
-  .badge-med  { background: #451a03; color: #fbbf24; }
-  .badge-low  { background: #450a0a; color: #f87171; }
-  .spinner { display: inline-block; width: 16px; height: 16px;
-             border: 2px solid #475569; border-top-color: #7c3aed;
-             border-radius: 50%; animation: spin 0.8s linear infinite;
-             vertical-align: middle; margin-right: 6px; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0f172a;
+    --surface:  #1e293b;
+    --border:   #334155;
+    --muted:    #475569;
+    --text:     #e2e8f0;
+    --subtle:   #94a3b8;
+    --accent:   #7c3aed;
+    --accent-h: #6d28d9;
+    --accent-l: #a78bfa;
+    --green:    #34d399;
+    --yellow:   #fbbf24;
+    --red:      #f87171;
+    --warn-bg:  #1c1917;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.6;
+  }
+
+  /* ── Layout ── */
+  .page { max-width: 900px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+
+  /* ── Header ── */
+  .header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.4rem; }
+  .header svg { flex-shrink: 0; }
+  h1 { font-size: 1.75rem; font-weight: 800; color: var(--accent-l); letter-spacing: -0.02em; }
+  .tagline { color: var(--subtle); font-size: 0.9rem; margin-bottom: 2rem; }
+  .tagline strong { color: var(--text); font-weight: 500; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .card-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--subtle);
+    margin-bottom: 1rem;
+  }
+
+  /* ── Form ── */
+  .grid-2  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  .grid-3  { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  @media (max-width: 600px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+  .field label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--subtle);
+    margin-bottom: 0.4rem;
+  }
+  .field label .req { color: var(--accent-l); margin-left: 2px; }
+  input, select, textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--muted);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 0.6rem 0.85rem;
+    font-size: 0.95rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(124,58,237,0.2);
+  }
+  textarea { resize: vertical; min-height: 80px; }
+
+  /* ── Button ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 9px;
+    padding: 0.75rem 1.75rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--accent-h); transform: translateY(-1px); }
+  .btn:active:not(:disabled) { transform: translateY(0); }
+  .btn:disabled { background: var(--muted); cursor: not-allowed; transform: none; }
+  .btn-sm { padding: 0.45rem 1rem; font-size: 0.82rem; border-radius: 6px; }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--subtle);
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--border); color: var(--text); }
+
+  /* ── Progress stepper ── */
+  .stepper { display: flex; gap: 0; margin-bottom: 1rem; }
+  .step {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    font-size: 0.72rem;
+    color: var(--muted);
+    transition: color 0.3s;
+  }
+  .step::before {
+    content: '';
+    position: absolute;
+    top: 14px;
+    right: -50%;
+    width: 100%;
+    height: 2px;
+    background: var(--border);
+    transition: background 0.3s;
+    z-index: 0;
+  }
+  .step:last-child::before { display: none; }
+  .step-dot {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: var(--border);
+    border: 2px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; font-weight: 700;
+    margin-bottom: 0.4rem;
+    position: relative; z-index: 1;
+    transition: background 0.3s, border-color 0.3s;
+  }
+  .step.done   { color: var(--green); }
+  .step.done   .step-dot  { background: var(--green); border-color: var(--green); color: #000; }
+  .step.done::before      { background: var(--green); }
+  .step.active { color: var(--text); }
+  .step.active .step-dot  { background: var(--accent); border-color: var(--accent-l); animation: pulse-dot 1.5s ease infinite; }
+  .step.error  { color: var(--red); }
+  .step.error  .step-dot  { background: var(--red); border-color: var(--red); color: #000; }
+  @keyframes pulse-dot { 0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,.5); } 50% { box-shadow: 0 0 0 7px rgba(124,58,237,0); } }
+
+  /* ── Clarification panel ── */
+  .clarify-panel {
+    background: rgba(124,58,237,0.08);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 1.25rem;
+    margin-top: 1rem;
+  }
+  .clarify-panel h3 { color: var(--accent-l); font-size: 0.95rem; margin-bottom: 0.75rem; }
+  .clarify-panel ol { padding-left: 1.3rem; color: #cbd5e1; line-height: 2; }
+
+  /* ── Brief output ── */
+  .tab-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
+  .tab-btn {
+    background: var(--border);
+    border: none;
+    color: var(--subtle);
+    padding: 0.4rem 1rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; }
+  .tab-bar .spacer { flex: 1; }
+
+  /* ── Markdown renderer ── */
+  .md-view {
+    font-size: 0.88rem;
+    line-height: 1.75;
+    color: #cbd5e1;
+    max-height: 65vh;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+  }
+  .md-view::-webkit-scrollbar { width: 6px; }
+  .md-view::-webkit-scrollbar-track { background: transparent; }
+  .md-view::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 3px; }
+
+  .md-view h1 { font-size: 1.3rem; font-weight: 800; color: var(--accent-l); border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; margin: 0 0 1rem; }
+  .md-view h2 { font-size: 1rem; font-weight: 700; color: var(--text); margin: 1.4rem 0 0.5rem; }
+  .md-view h3 { font-size: 0.9rem; font-weight: 600; color: var(--subtle); margin: 1rem 0 0.4rem; }
+  .md-view p  { margin-bottom: 0.6rem; }
+  .md-view ul, .md-view ol { padding-left: 1.4rem; margin-bottom: 0.6rem; }
+  .md-view li { margin-bottom: 0.2rem; }
+  .md-view strong { color: var(--text); font-weight: 700; }
+  .md-view em { color: var(--accent-l); }
+  .md-view code { background: rgba(255,255,255,0.07); padding: 0.1em 0.4em; border-radius: 4px; font-size: 0.85em; font-family: 'Cascadia Code', 'Fira Mono', monospace; }
+  .md-view hr { border: none; border-top: 1px solid var(--border); margin: 1rem 0; }
+
+  /* Insight badges inside md-view */
+  .md-view li .badge { vertical-align: middle; margin-left: 4px; }
+
+  .json-view {
+    white-space: pre-wrap;
+    font-family: 'Cascadia Code', 'Fira Mono', Consolas, monospace;
+    font-size: 0.78rem;
+    color: #93c5fd;
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 1.2rem;
+    max-height: 65vh;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+  }
+
+  /* ── Badges ── */
+  .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.72rem; font-weight: 700; }
+  .badge-high { background: #064e3b; color: var(--green); }
+  .badge-med  { background: #451a03; color: var(--yellow); }
+  .badge-low  { background: #450a0a; color: var(--red); }
+
+  /* ── Outlook pill ── */
+  .outlook-pill {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.3rem 0.8rem; border-radius: 20px;
+    font-size: 0.82rem; font-weight: 700;
+  }
+  .pill-favourable { background: #064e3b; color: var(--green); }
+  .pill-competitive { background: #3b2000; color: var(--yellow); }
+  .pill-hard        { background: #450a0a; color: var(--red); }
+
+  /* ── Warnings ── */
+  .warnings {
+    background: var(--warn-bg);
+    border-left: 3px solid var(--yellow);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    margin-top: 0.75rem;
+    font-size: 0.8rem;
+    color: #fde68a;
+  }
+  .warnings summary { cursor: pointer; font-weight: 600; }
+  .warnings ul { padding-left: 1.2rem; margin-top: 0.5rem; }
+
+  /* ── Spinner ── */
+  .spinner {
+    display: inline-block; width: 15px; height: 15px;
+    border: 2px solid var(--muted); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+    vertical-align: middle; margin-right: 6px;
+  }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .hidden { display: none; }
-  .warnings { background: #1c1917; border-left: 3px solid #f59e0b;
-              padding: 0.8rem 1rem; border-radius: 8px; margin-top: 0.8rem;
-              font-size: 0.82rem; color: #fde68a; }
+
+  /* ── Misc ── */
+  .hidden { display: none !important; }
+  .mt { margin-top: 1rem; }
+  .error-msg { color: var(--red); font-size: 0.9rem; padding: 0.75rem; background: rgba(239,68,68,0.1); border-radius: 8px; border: 1px solid rgba(239,68,68,0.3); }
+
+  /* ── Metric grid ── */
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 1rem; }
+  @media (max-width: 600px) { .metrics { grid-template-columns: 1fr 1fr; } }
+  .metric {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+  }
+  .metric-label { font-size: 0.72rem; color: var(--subtle); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .metric-value { font-size: 1.3rem; font-weight: 800; color: var(--accent-l); margin-top: 0.1rem; }
+  .metric-sub   { font-size: 0.72rem; color: var(--muted); margin-top: 0.1rem; }
 </style>
 </head>
 <body>
-<div class="container">
-  <h1>🔍 Talent Market Scout</h1>
-  <p class="subtitle">Powered by LangGraph · Human-in-the-loop · Real job data from Adzuna</p>
+<div class="page">
+
+  <!-- Header -->
+  <div class="header">
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <rect width="32" height="32" rx="8" fill="#7c3aed"/>
+      <path d="M9 16 C9 11.6 12.6 8 17 8 C21.4 8 25 11.6 25 16" stroke="white" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+      <circle cx="17" cy="16" r="2.5" fill="white"/>
+      <path d="M17 18.5 L17 23" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>
+    <h1>Talent Market Scout</h1>
+  </div>
+  <p class="tagline">Powered by <strong>LangGraph</strong> · <strong>Groq / Llama 3.3</strong> · Real job data from <strong>Adzuna</strong></p>
 
   <!-- Input form -->
   <div class="card" id="form-card">
-    <div class="row">
-      <div>
-        <label>Role *</label>
-        <input id="role" placeholder="e.g. Data Analyst" />
+    <div class="card-title">New Research Request</div>
+    <div class="grid-2">
+      <div class="field">
+        <label>Role <span class="req">*</span></label>
+        <input id="role" placeholder="e.g. Data Analyst, ML Engineer" autocomplete="off" />
       </div>
-      <div>
-        <label>Location *</label>
-        <input id="location" placeholder="e.g. Bangalore, Texas, London" />
+      <div class="field">
+        <label>Location <span class="req">*</span></label>
+        <input id="location" placeholder="e.g. Bangalore, Texas, London" autocomplete="off" />
       </div>
     </div>
-    <div class="row-3">
-      <div>
+    <div class="grid-3">
+      <div class="field">
         <label>Seniority</label>
         <select id="seniority">
-          <option value="">Any</option>
+          <option value="">Any level</option>
           <option value="entry">Entry level</option>
           <option value="mid">Mid level</option>
           <option value="senior">Senior</option>
           <option value="lead">Lead / Principal</option>
         </select>
       </div>
-      <div>
+      <div class="field">
         <label>Work mode</label>
         <select id="remote">
           <option value="">Any</option>
@@ -100,78 +333,152 @@
           <option value="hybrid">Hybrid</option>
         </select>
       </div>
-      <div>
+      <div class="field">
         <label>Currency</label>
         <select id="currency">
-          <option value="USD">USD</option>
-          <option value="GBP">GBP</option>
-          <option value="EUR">EUR</option>
-          <option value="INR">INR</option>
-          <option value="AUD">AUD</option>
-          <option value="CAD">CAD</option>
+          <option value="USD">USD — US Dollar</option>
+          <option value="GBP">GBP — British Pound</option>
+          <option value="EUR">EUR — Euro</option>
+          <option value="INR">INR — Indian Rupee</option>
+          <option value="AUD">AUD — Australian Dollar</option>
+          <option value="CAD">CAD — Canadian Dollar</option>
         </select>
       </div>
     </div>
-    <button id="run-btn" onclick="startRun()">Generate Market Brief</button>
+    <button class="btn" id="run-btn" onclick="startRun()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      Generate Market Brief
+    </button>
   </div>
 
-  <!-- Status / progress -->
-  <div class="card hidden" id="status-card">
-    <div class="status" id="status-box"></div>
+  <!-- Progress card -->
+  <div class="card hidden" id="progress-card">
+    <div class="card-title">Agent Progress</div>
 
-    <!-- Clarification panel (shown on interrupt) -->
-    <div class="questions-box hidden" id="questions-panel">
-      <h3>📋 Clarification needed</h3>
-      <ol id="questions-list"></ol>
-      <div class="answer-area">
-        <label>Your answers (address each question):</label>
-        <textarea id="answers-input" placeholder="e.g. 1. Software engineer  2. Austin, TX"></textarea>
-        <div style="margin-top:0.6rem">
-          <button onclick="submitAnswers()">Submit Answers & Continue</button>
-        </div>
-      </div>
+    <!-- Stepper -->
+    <div class="stepper" id="stepper">
+      <div class="step" id="step-intake">    <div class="step-dot">1</div>Intake</div>
+      <div class="step" id="step-clarity">   <div class="step-dot">2</div>Clarity</div>
+      <div class="step" id="step-plan">      <div class="step-dot">3</div>Plan</div>
+      <div class="step" id="step-fetch">     <div class="step-dot">4</div>Fetch</div>
+      <div class="step" id="step-analyse">   <div class="step-dot">5</div>Analyse</div>
+      <div class="step" id="step-brief">     <div class="step-dot">6</div>Brief</div>
     </div>
+
+    <div id="status-line" style="font-size:0.88rem; color:var(--subtle); margin-top:0.5rem;"></div>
+
+    <!-- Clarification panel -->
+    <div class="clarify-panel hidden" id="clarify-panel">
+      <h3>📋 Clarification needed</h3>
+      <ol id="questions-list" style="margin-bottom:1rem;"></ol>
+      <div class="field" style="margin-bottom:0.75rem;">
+        <label>Your answers (address each question):</label>
+        <textarea id="answers-input" placeholder="e.g. 1. Software engineer   2. Austin, TX"></textarea>
+      </div>
+      <button class="btn" onclick="submitAnswers()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        Submit &amp; Continue
+      </button>
+    </div>
+
+    <div id="error-display" class="error-msg hidden"></div>
   </div>
 
   <!-- Brief output -->
   <div class="card hidden" id="brief-card">
+    <div class="card-title">Market Brief</div>
+
+    <!-- Quick-glance metrics -->
+    <div class="metrics" id="metrics-row"></div>
+
     <div class="tab-bar">
-      <button class="tab active" onclick="showTab('md')">Markdown</button>
-      <button class="tab" onclick="showTab('json')">JSON</button>
+      <button class="tab-btn active" onclick="showTab('md')" id="tab-md">Markdown</button>
+      <button class="tab-btn" onclick="showTab('json')" id="tab-json">Raw JSON</button>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-ghost" onclick="downloadMd()" id="dl-md">↓ .md</button>
+      <button class="btn btn-sm btn-ghost" onclick="downloadJson()" id="dl-json">↓ .json</button>
+      <button class="btn btn-sm" onclick="newSearch()">New search</button>
     </div>
-    <div id="brief-md" class="brief-output"></div>
-    <div id="brief-json" class="brief-output hidden"></div>
-    <div class="warnings hidden" id="warnings-box"></div>
+
+    <div id="brief-md"   class="md-view"></div>
+    <div id="brief-json" class="json-view hidden"></div>
+
+    <details class="warnings hidden" id="warnings-box">
+      <summary>⚠️ Run warnings</summary>
+      <ul id="warnings-list"></ul>
+    </details>
   </div>
+
 </div>
 
 <script>
+// ── State ──────────────────────────────────────────────────────────────────
 let currentThreadId = null;
+let lastBriefMd = '';
+let lastBriefJson = '';
+let _pollTimer = null;
 
-function setStatus(msg, isError = false) {
-  const box = document.getElementById('status-box');
-  box.className = 'status' + (isError ? ' error' : '');
-  box.innerHTML = isError ? msg : `<span class="spinner"></span>${msg}`;
-}
+// ── Step helpers ──────────────────────────────────────────────────────────
+const STEPS = ['intake','clarity','plan','fetch','analyse','brief'];
+let currentStep = -1;
 
-function showTab(tab) {
-  document.getElementById('brief-md').classList.toggle('hidden', tab !== 'md');
-  document.getElementById('brief-json').classList.toggle('hidden', tab !== 'json');
-  document.querySelectorAll('.tab').forEach((t, i) => {
-    t.classList.toggle('active', (i === 0 && tab === 'md') || (i === 1 && tab === 'json'));
+function activateStep(name) {
+  const idx = STEPS.indexOf(name);
+  if (idx === -1) return;
+  STEPS.forEach((s, i) => {
+    const el = document.getElementById('step-' + s);
+    if (!el) return;
+    el.className = 'step' + (i < idx ? ' done' : i === idx ? ' active' : '');
+    const dot = el.querySelector('.step-dot');
+    dot.textContent = i < idx ? '✓' : i + 1;
   });
+  currentStep = idx;
 }
 
-async function startRun() {
-  const role = document.getElementById('role').value.trim();
-  const location = document.getElementById('location').value.trim();
-  if (!role || !location) { alert('Role and Location are required.'); return; }
+function markStepDone(name) {
+  const el = document.getElementById('step-' + name);
+  if (!el) return;
+  el.className = 'step done';
+  el.querySelector('.step-dot').textContent = '✓';
+}
 
+function markStepError(name) {
+  const el = document.getElementById('step-' + name);
+  if (!el) return;
+  el.className = 'step error';
+  el.querySelector('.step-dot').textContent = '!';
+}
+
+function setStatus(msg) {
+  document.getElementById('status-line').innerHTML =
+    `<span class="spinner"></span>${msg}`;
+}
+
+function setStatusDone(msg) {
+  document.getElementById('status-line').innerHTML =
+    `<span style="color:var(--green)">✓</span> ${msg}`;
+}
+
+function stopPolling() {
+  if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+}
+
+// ── Main run ──────────────────────────────────────────────────────────────
+async function startRun() {
+  const role     = document.getElementById('role').value.trim();
+  const location = document.getElementById('location').value.trim();
+  if (!role)     { shake('role');     return; }
+  if (!location) { shake('location'); return; }
+
+  stopPolling();
   document.getElementById('run-btn').disabled = true;
-  document.getElementById('status-card').classList.remove('hidden');
   document.getElementById('brief-card').classList.add('hidden');
-  document.getElementById('questions-panel').classList.add('hidden');
-  setStatus('Starting agent…');
+  document.getElementById('progress-card').classList.remove('hidden');
+  document.getElementById('error-display').classList.add('hidden');
+  document.getElementById('clarify-panel').classList.add('hidden');
+
+  activateStep('intake');
+  setStatus('Submitting request to agent…');
 
   try {
     const res = await fetch('/run', {
@@ -181,23 +488,71 @@ async function startRun() {
         role,
         location,
         seniority: document.getElementById('seniority').value,
-        remote: document.getElementById('remote').value,
-        currency: document.getElementById('currency').value,
+        remote:    document.getElementById('remote').value,
+        currency:  document.getElementById('currency').value,
       })
     });
+
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Server error');
+
     currentThreadId = data.thread_id;
-    handleResponse(data);
+
+    // The agent is now running in the background — start polling.
+    activateStep('clarity');
+    setStatus('Agent running — fetching job data…');
+    startPolling();
+
   } catch (err) {
-    setStatus('Error: ' + err.message, true);
-    document.getElementById('run-btn').disabled = false;
+    showError(err.message);
   }
 }
 
-function handleResponse(data) {
-  if (data.status === 'awaiting_clarification') {
-    setStatus('Agent paused — needs your input');
+// ── Polling ───────────────────────────────────────────────────────────────
+function startPolling() {
+  // Poll immediately, then every 4 seconds.
+  pollOnce();
+  _pollTimer = setInterval(pollOnce, 4000);
+}
+
+async function pollOnce() {
+  if (!currentThreadId) return;
+
+  try {
+    const res  = await fetch(`/status/${currentThreadId}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Status error');
+
+    updateProgressFromPoll(data);
+
+    if (data.status === 'complete' || data.status === 'error' ||
+        data.status === 'awaiting_clarification') {
+      stopPolling();
+    }
+  } catch (err) {
+    // Network blip — keep polling, don't stop.
+    console.warn('Poll error:', err.message);
+  }
+}
+
+function updateProgressFromPoll(data) {
+  const { status, postings_count } = data;
+
+  if (status === 'running') {
+    // Advance the visual step based on how many postings have been fetched.
+    if (postings_count > 0) {
+      activateStep('analyse');
+      setStatus(`Analysing ${postings_count} postings…`);
+    } else {
+      activateStep('fetch');
+      setStatus('Fetching live job postings from Adzuna…');
+    }
+    return;
+  }
+
+  if (status === 'awaiting_clarification') {
+    activateStep('clarity');
+    setStatus('Waiting for your clarification…');
     const list = document.getElementById('questions-list');
     list.innerHTML = '';
     (data.questions || []).forEach(q => {
@@ -205,17 +560,32 @@ function handleResponse(data) {
       li.textContent = q;
       list.appendChild(li);
     });
-    document.getElementById('questions-panel').classList.remove('hidden');
-  } else if (data.status === 'complete') {
+    document.getElementById('clarify-panel').classList.remove('hidden');
+    return;
+  }
+
+  if (status === 'complete') {
+    STEPS.forEach(s => markStepDone(s));
+    setStatusDone('Brief complete!');
     showBrief(data);
+    return;
+  }
+
+  if (status === 'error') {
+    if (currentStep >= 0) markStepError(STEPS[currentStep]);
+    showError(data.error || 'The agent encountered an error.');
   }
 }
 
+// ── Clarification submit ──────────────────────────────────────────────────
 async function submitAnswers() {
   const answers = document.getElementById('answers-input').value.trim();
-  if (!answers) { alert('Please provide answers.'); return; }
-  document.getElementById('questions-panel').classList.add('hidden');
-  setStatus('Resuming agent with your answers…');
+  if (!answers) { document.getElementById('answers-input').focus(); return; }
+
+  document.getElementById('clarify-panel').classList.add('hidden');
+  activateStep('plan');
+  setStatus('Resuming with your answers…');
+
   try {
     const res = await fetch(`/resume/${currentThreadId}`, {
       method: 'POST',
@@ -224,28 +594,206 @@ async function submitAnswers() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || 'Server error');
-    handleResponse(data);
+
+    // Resume confirmed — start polling again.
+    startPolling();
+
   } catch (err) {
-    setStatus('Error: ' + err.message, true);
-    document.getElementById('run-btn').disabled = false;
+    showError(err.message);
   }
 }
 
+// ── Show brief ────────────────────────────────────────────────────────────
 function showBrief(data) {
-  document.getElementById('status-card').classList.add('hidden');
+  document.getElementById('progress-card').classList.add('hidden');
   document.getElementById('brief-card').classList.remove('hidden');
-  document.getElementById('brief-md').textContent = data.brief_markdown || '(no markdown)';
-  document.getElementById('brief-json').textContent = JSON.stringify(
-    JSON.parse(data.brief_json || '{}'), null, 2
-  );
+
+  let brief = {};
+  try { brief = JSON.parse(data.brief_json || '{}'); } catch {}
+
+  lastBriefMd   = data.brief_markdown || '';
+  lastBriefJson = JSON.stringify(brief, null, 2);
+
+  renderMetrics(brief);
+  document.getElementById('brief-md').innerHTML = renderMarkdown(lastBriefMd);
+  document.getElementById('brief-json').textContent = lastBriefJson;
+
   const warnings = data.error_log || [];
-  const wbox = document.getElementById('warnings-box');
+  const wbox  = document.getElementById('warnings-box');
+  const wlist = document.getElementById('warnings-list');
   if (warnings.length) {
+    wlist.innerHTML = warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('');
     wbox.classList.remove('hidden');
-    wbox.textContent = '⚠️ Warnings:\n' + warnings.map(w => '  • ' + w).join('\n');
+  } else {
+    wbox.classList.add('hidden');
   }
+
   document.getElementById('run-btn').disabled = false;
 }
+
+function renderMetrics(brief) {
+  const demand = brief.demand || {};
+  const comp   = brief.compensation || {};
+  const outlook = brief.hiring_outlook || '';
+
+  const pillClass = {
+    'Favourable':  'pill-favourable',
+    'Competitive': 'pill-competitive',
+    'Hard to fill':'pill-hard',
+  }[outlook] || 'pill-competitive';
+
+  const currency = comp.currency || 'USD';
+  const medianFmt = comp.salary_median
+    ? `${currency} ${Number(comp.salary_median).toLocaleString()}`
+    : '—';
+  const disclosureFmt = comp.disclosure_rate != null
+    ? `${Math.round(comp.disclosure_rate * 100)}% disclosure`
+    : '';
+
+  document.getElementById('metrics-row').innerHTML = `
+    <div class="metric">
+      <div class="metric-label">Total postings</div>
+      <div class="metric-value">${demand.total_postings ?? '—'}</div>
+      <div class="metric-sub">last 30 days: ${demand.postings_last_30_days ?? '—'}</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Median salary</div>
+      <div class="metric-value" style="font-size:1.1rem">${medianFmt}</div>
+      <div class="metric-sub">${disclosureFmt}</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Hiring outlook</div>
+      <div class="metric-value" style="font-size:0.95rem; margin-top:0.3rem">
+        <span class="outlook-pill ${pillClass}">${outlook || '—'}</span>
+      </div>
+      <div class="metric-sub">${escapeHtml(brief.hiring_outlook_reason || '')}</div>
+    </div>
+  `;
+}
+
+// ── Error display ─────────────────────────────────────────────────────────
+function showError(msg) {
+  const ed = document.getElementById('error-display');
+  ed.textContent = '✗ ' + msg;
+  ed.classList.remove('hidden');
+  document.getElementById('status-line').textContent = '';
+  document.getElementById('run-btn').disabled = false;
+}
+
+// ── Minimal Markdown → HTML renderer ─────────────────────────────────────
+function renderMarkdown(md) {
+  if (!md) return '<p><em>No content</em></p>';
+  let lines = md.split('\n');
+  let html = '';
+  let inUl = false;
+
+  const closeUl = () => { if (inUl) { html += '</ul>'; inUl = false; } };
+
+  for (let raw of lines) {
+    const line = raw.trimEnd();
+
+    if (line.startsWith('# ')) {
+      closeUl();
+      html += `<h1>${inlineFormat(line.slice(2))}</h1>`;
+    } else if (line.startsWith('## ')) {
+      closeUl();
+      html += `<h2>${inlineFormat(line.slice(3))}</h2>`;
+    } else if (line.startsWith('### ')) {
+      closeUl();
+      html += `<h3>${inlineFormat(line.slice(4))}</h3>`;
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      if (!inUl) { html += '<ul>'; inUl = true; }
+      html += `<li>${inlineFormat(line.slice(2))}</li>`;
+    } else if (line === '---' || line === '***') {
+      closeUl();
+      html += '<hr>';
+    } else if (line === '') {
+      closeUl();
+    } else {
+      closeUl();
+      html += `<p>${inlineFormat(line)}</p>`;
+    }
+  }
+  closeUl();
+  return html;
+}
+
+function inlineFormat(text) {
+  let s = escapeHtml(text);
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  s = s.replace(/`(.+?)`/g, '<code>$1</code>');
+  s = s.replace(/🟢\s*\[High\]/g,    '<span class="badge badge-high">HIGH</span>');
+  s = s.replace(/🟡\s*\[Medium\]/g,  '<span class="badge badge-med">MED</span>');
+  s = s.replace(/🔴\s*\[Low\]/g,     '<span class="badge badge-low">LOW</span>');
+  return s;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────
+function showTab(tab) {
+  document.getElementById('brief-md').classList.toggle('hidden', tab !== 'md');
+  document.getElementById('brief-json').classList.toggle('hidden', tab !== 'json');
+  document.getElementById('tab-md').classList.toggle('active', tab === 'md');
+  document.getElementById('tab-json').classList.toggle('active', tab === 'json');
+}
+
+// ── Downloads ─────────────────────────────────────────────────────────────
+function downloadMd() {
+  const role = document.getElementById('role').value.trim().replace(/\s+/g, '_');
+  const loc  = document.getElementById('location').value.trim().replace(/\s+/g, '_');
+  download(`${role}_${loc}_brief.md`, lastBriefMd, 'text/markdown');
+}
+
+function downloadJson() {
+  const role = document.getElementById('role').value.trim().replace(/\s+/g, '_');
+  const loc  = document.getElementById('location').value.trim().replace(/\s+/g, '_');
+  download(`${role}_${loc}_brief.json`, lastBriefJson, 'application/json');
+}
+
+function download(filename, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ── New search ────────────────────────────────────────────────────────────
+function newSearch() {
+  stopPolling();
+  currentThreadId = null;
+  document.getElementById('brief-card').classList.add('hidden');
+  document.getElementById('progress-card').classList.add('hidden');
+  STEPS.forEach((s, i) => {
+    const el = document.getElementById('step-' + s);
+    if (el) { el.className = 'step'; el.querySelector('.step-dot').textContent = i + 1; }
+  });
+  document.getElementById('answers-input').value = '';
+  document.getElementById('role').focus();
+}
+
+// ── Input shake animation ─────────────────────────────────────────────────
+function shake(id) {
+  const el = document.getElementById(id);
+  el.style.borderColor = 'var(--red)';
+  el.focus();
+  setTimeout(() => { el.style.borderColor = ''; }, 1500);
+}
+
+// ── Enter key on inputs ───────────────────────────────────────────────────
+['role', 'location'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') startRun();
+  });
+});
 </script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+
 """
 All LangGraph node functions.
 Each node takes AgentState and returns a partial state update dict.
@@ -5,19 +6,20 @@ Each node takes AgentState and returns a partial state update dict.
 
 from __future__ import annotations
 
+import os
+import time
 import json
 import logging
-import math
+import re
 import statistics
 from collections import Counter
-from datetime import datetime, timezone
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, AIMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.types import interrupt
 
-from .llm import get_llm
+from .llm import get_brief_llm, get_llm
 from .prompts import (
     ANALYSE_SYSTEM,
     ANALYSE_USER,
@@ -34,13 +36,157 @@ from .schemas import MarketBrief
 from .state import AgentState
 from .tools import get_job_count, search_jobs
 
+
 # All tools the LLM is allowed to call
 ALL_TOOLS: list[BaseTool] = [search_jobs, get_job_count]
 
 logger = logging.getLogger(__name__)
 
-MIN_POSTINGS = 10          # Below this we broaden the search
-BATCH_SIZE = 40            # Postings per analysis batch
+MIN_POSTINGS = 10
+
+# Groq free-tier limits: 30 RPM and 6 000 TPM for llama-3.3-70b.
+# Each compact batch costs ~500–700 tokens in + ~300 tokens out ≈ 1 000 TPM.
+# 3 postings/batch × ceil(50/3) = 17 batches worst-case, but with 62 s delay
+# between each the token bucket always has room.  Keeping batches small also
+# means a single empty-response failure loses less data.
+BATCH_SIZE = 3
+BATCH_DELAY_SECONDS = 62  # just over 60 s so the per-minute bucket resets
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+def _response_text(response: Any) -> str:
+    """Extract text from a LangChain response, including list-based content."""
+    content = getattr(response, "content", response)
+
+    if isinstance(content, str):
+        return content.strip()
+
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if text:
+                    parts.append(str(text))
+        return "\n".join(parts).strip()
+
+    return str(content).strip()
+
+
+def _strip_fences(raw: str) -> str:
+    """Remove Markdown code fences and surrounding explanatory text."""
+    raw = str(raw).strip()
+
+    raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\s*```$", "", raw)
+
+    return raw.strip()
+
+
+def _parse_json_response(response: Any) -> dict | list:
+    """
+    Parse JSON from an LLM response.
+
+    Handles:
+    - Plain JSON
+    - Markdown fenced JSON
+    - JSON surrounded by explanatory text
+    - Object or array responses
+    - Responses truncated mid-object by token limits (raises a clear error)
+    """
+    raw = _strip_fences(_response_text(response))
+
+    if not raw:
+        raise ValueError("LLM returned an empty response")
+
+    # Strip BOM and non-breaking spaces that can trip up json.loads.
+    raw = raw.lstrip("\ufeff").strip()
+
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+
+    # Try extracting a JSON object.
+    object_start = raw.find("{")
+    object_end = raw.rfind("}")
+
+    if object_start != -1 and object_end > object_start:
+        candidate = raw[object_start:object_end + 1]
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            # The object is present but incomplete — likely truncated by the
+            # model's token limit.  Report the tail so it's diagnosable.
+            tail = candidate[-120:] if len(candidate) > 120 else candidate
+            raise ValueError(
+                f"Could not parse JSON from LLM response "
+                f"(object found but malformed near end): …{tail}"
+            )
+
+    # Try extracting a JSON array.
+    array_start = raw.find("[")
+    array_end = raw.rfind("]")
+
+    if array_start != -1 and array_end > array_start:
+        candidate = raw[array_start:array_end + 1]
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            tail = candidate[-120:] if len(candidate) > 120 else candidate
+            raise ValueError(
+                f"Could not parse JSON from LLM response "
+                f"(array found but malformed near end): …{tail}"
+            )
+
+    raise ValueError(
+        f"Could not parse JSON from LLM response: {raw[:300]}"
+    )
+
+
+def _invoke_json(messages: list, llm=None) -> dict | list:
+    """Call the LLM and parse its response as JSON."""
+    if llm is None:
+        llm = get_llm()
+
+    response = llm.invoke(messages)
+    return _parse_json_response(response)
+
+
+def _safe_counter_update(counter: Counter, value: Any) -> None:
+    """Safely merge a dictionary of counts into a Counter."""
+    if not isinstance(value, dict):
+        return
+
+    for key, count in value.items():
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            continue
+
+        if count > 0:
+            counter[str(key)] += count
+
+
+def _safe_float_list(values: Any) -> list[float]:
+    """Convert a list of values into valid floats."""
+    if not isinstance(values, list):
+        return []
+
+    result = []
+
+    for value in values:
+        try:
+            number = float(value)
+            if number > 0:
+                result.append(number)
+        except (TypeError, ValueError):
+            continue
+
+    return result
 
 
 # ─── Node 1: intake ───────────────────────────────────────────────────────────
@@ -48,14 +194,12 @@ BATCH_SIZE = 40            # Postings per analysis batch
 def node_intake(state: AgentState) -> dict:
     """
     Parse the raw request into structured fields.
-    Nothing fancy — just normalise what we have and flag what's missing.
+    Normalises what we have and initialises run metadata.
     """
     raw = state.get("raw_request", "").strip()
     role = state.get("role", "").strip()
     location = state.get("location", "").strip()
 
-    # If role/location were passed directly (e.g. from API), use them.
-    # Otherwise try a heuristic split on the raw request.
     if not role and raw:
         parts = [p.strip() for p in raw.split(",", 1)]
         role = parts[0] if parts else raw
@@ -84,17 +228,27 @@ def node_check_clarity(state: AgentState) -> dict:
     location = state.get("location", "")
 
     ambiguities: list[str] = []
+
     if not location:
         ambiguities.append("No location provided")
+
     if len(role.split()) == 1 and role.lower() in {
         "engineer", "manager", "analyst", "developer", "consultant",
-        "director", "lead", "specialist", "coordinator",
+        "director", "lead", "specialist", "coordinator", "pm", "designer",
+        "architect", "scientist", "researcher", "technician",
     }:
-        ambiguities.append(f'"{role}" is ambiguous — could be many disciplines')
+        ambiguities.append(
+            f'"{role}" is ambiguous — could be many disciplines'
+        )
+
     if not ambiguities:
-        return {"is_clear": True, "clarifying_questions": []}
+        return {
+            "is_clear": True,
+            "clarifying_questions": [],
+        }
 
     llm = get_llm()
+
     messages = [
         SystemMessage(content=CLARIFY_SYSTEM),
         HumanMessage(
@@ -104,29 +258,28 @@ def node_check_clarity(state: AgentState) -> dict:
             )
         ),
     ]
-    response = llm.invoke(messages)
-    raw = response.content.strip()
-
-    # Strip markdown fences if present
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    raw = raw.strip()
 
     try:
-        questions: list[str] = json.loads(raw)
+        questions = _invoke_json(messages, llm)
+
         if not isinstance(questions, list):
-            raise ValueError("Expected a list")
-        questions = questions[:3]
-    except Exception:
-        # Fallback: treat the whole response as one question
-        questions = [raw[:300]]
+            raise ValueError("Expected a JSON array")
 
-    return {"is_clear": False, "clarifying_questions": questions}
+        questions = [str(q) for q in questions[:3]]
+
+    except Exception as exc:
+        logger.warning("Clarify node JSON parse error: %s", exc)
+
+        # Fallback to the original ambiguity descriptions.
+        questions = ambiguities[:3]
+
+    return {
+        "is_clear": False,
+        "clarifying_questions": questions,
+    }
 
 
-# ─── Node 3: human-in-the-loop clarification pause ───────────────────────────
+# ─── Node 3: human-in-the-loop clarification pause ────────────────────────────
 
 def node_clarify(state: AgentState) -> dict:
     """
@@ -134,22 +287,25 @@ def node_clarify(state: AgentState) -> dict:
     Resumes when the caller supplies Command(resume=<answers_string>).
     """
     questions = state.get("clarifying_questions", [])
-    prompt_text = "\n".join(f"{i+1}. {q}" for i, q in enumerate(questions))
+    prompt_text = "\n".join(
+        f"{i + 1}. {q}" for i, q in enumerate(questions)
+    )
 
-    # interrupt() pauses the graph and surfaces the value to the caller.
     answers: str = interrupt(
         {
             "type": "clarification",
             "questions": questions,
-            "prompt": f"Please answer the following questions:\n{prompt_text}",
+            "prompt": (
+                f"Please answer the following questions:\n{prompt_text}"
+            ),
         }
     )
 
-    # Merge answers back into role/location if they clarify them
     role = state.get("role", "")
     location = state.get("location", "")
 
-    # Simple heuristic: if no location was set and answers look like a city/state, use it
+    # If no location was set and the answer looks like a location,
+    # use the first answer line as the location.
     if not location and answers:
         location = answers.split("\n")[0].strip()
 
@@ -166,125 +322,167 @@ def node_clarify(state: AgentState) -> dict:
 def node_plan(state: AgentState) -> dict:
     """Draft a search plan: title variants, location, date range, target count."""
     llm = get_llm()
+
     messages = [
         SystemMessage(content=PLAN_SYSTEM),
         HumanMessage(
             content=PLAN_USER.format(
                 role=state.get("role", ""),
                 location=state.get("location", ""),
-                seniority=state.get("seniority", "not specified"),
-                remote=state.get("remote", "not specified"),
+                seniority=state.get("seniority", "") or "not specified",
+                remote=state.get("remote", "") or "not specified",
                 currency=state.get("currency", "USD"),
-                clarification_answers=state.get("clarification_answers", "none"),
+                clarification_answers=(
+                    state.get("clarification_answers", "") or "none"
+                ),
             )
         ),
     ]
-    response = llm.invoke(messages)
-    raw = response.content.strip()
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    raw = raw.strip()
+
+    errors: list[str] = list(state.get("error_log", []))
 
     try:
-        plan: dict = json.loads(raw)
-    except Exception:
-        # Fallback plan
+        plan = _invoke_json(messages, llm)
+
+        if not isinstance(plan, dict):
+            raise ValueError("Expected a JSON object for the search plan")
+
+    except Exception as exc:
+        errors.append(
+            f"Plan node: LLM returned invalid JSON ({exc}); "
+            "used fallback plan"
+        )
+
+        logger.warning("Plan node failed: %s", exc)
+
         plan = {
             "title_variants": [state.get("role", "")],
             "location": state.get("location", ""),
             "date_range_days": 30,
             "target_count": 50,
-            "notes": "Fallback plan; LLM returned non-JSON",
+            "notes": "Fallback plan; LLM returned invalid JSON",
         }
-        errors = state.get("error_log", [])
-        errors.append("Plan node: LLM returned non-JSON; used fallback plan")
-        return {"search_plan": plan, "error_log": errors}
 
-    return {"search_plan": plan}
+    return {
+        "search_plan": plan,
+        "error_log": errors,
+    }
 
 
-# ─── Node 5: fetch postings (LLM-driven tool calling) ────────────────────────
+# ─── Node 5: fetch postings (LLM-driven tool calling) ─────────────────────────
 
 def node_fetch(state: AgentState) -> dict:
     """
-    Bind the jobs tools to the LLM and let the model decide which searches to
-    run, in what order, and with what arguments.  Execution loop:
+    Bind the jobs tools to the LLM and let the model decide which searches
+    to run, in what order, and with what arguments.
+
+    Execution loop:
       1. Send the search plan + tool schemas to the LLM.
       2. The LLM emits tool_calls (search_jobs / get_job_count).
-      3. We execute each tool call and feed results back as ToolMessages.
-      4. Repeat until the LLM stops calling tools (content response).
+      3. Execute each tool call and feed results back as ToolMessages.
+      4. Repeat until the LLM stops calling tools.
+
     Deduplicates by posting ID across all calls.
     """
     plan = state.get("search_plan", {})
     errors: list[str] = list(state.get("error_log", []))
 
-    # Carry over postings from a prior (broadened) fetch attempt
     seen_ids: set[str] = set()
     postings: list[dict] = list(state.get("postings", []))
-    for p in postings:
-        seen_ids.add(p.get("id", ""))
 
-    # Build a tool-bound LLM
+    for posting in postings:
+        posting_id = str(posting.get("id", ""))
+        if posting_id:
+            seen_ids.add(posting_id)
+
     llm = get_llm()
     llm_with_tools = llm.bind_tools(ALL_TOOLS)
 
-    # Seed the conversation with the search plan
     messages: list = [
         SystemMessage(content=FETCH_SYSTEM),
-        HumanMessage(content=FETCH_USER.format(
-            search_plan=json.dumps(plan, indent=2),
-            existing_count=len(postings),
-        )),
+        HumanMessage(
+            content=FETCH_USER.format(
+                search_plan=json.dumps(plan, indent=2, default=str),
+                existing_count=len(postings),
+            )
+        ),
     ]
 
-    # Agentic tool-calling loop — cap at 8 rounds to prevent runaway
-    for _round in range(8):
-        response = llm_with_tools.invoke(messages)
-        messages.append(response)
+    tool_map = {tool.name: tool for tool in ALL_TOOLS}
 
-        # No tool calls → model is done
-        if not getattr(response, "tool_calls", None):
+    # Cap at 8 rounds to prevent runaway tool calling.
+    for _round in range(8):
+        try:
+            response = llm_with_tools.invoke(messages)
+        except Exception as exc:
+            errors.append(f"Fetch LLM error: {exc}")
+            logger.warning("Fetch LLM error: %s", exc)
             break
 
-        # Execute every tool call the model requested
-        for tc in response.tool_calls:
-            tool_name = tc["name"]
-            tool_args = tc["args"]
-            tool_id   = tc["id"]
+        messages.append(response)
 
-            tool_map = {t.name: t for t in ALL_TOOLS}
+        tool_calls = getattr(response, "tool_calls", None)
+
+        if not tool_calls:
+            break
+
+        for tool_call in tool_calls:
+            tool_name = tool_call.get("name")
+            tool_args = tool_call.get("args", {})
+            tool_id = tool_call.get("id")
+
             if tool_name not in tool_map:
                 tool_result = f"Unknown tool: {tool_name}"
                 errors.append(tool_result)
+
             else:
                 try:
                     raw_result = tool_map[tool_name].invoke(tool_args)
-                    # search_jobs returns a list of posting dicts
-                    if tool_name == "search_jobs" and isinstance(raw_result, list):
+
+                    if (
+                        tool_name == "search_jobs"
+                        and isinstance(raw_result, list)
+                    ):
                         new_count = 0
-                        for p in raw_result:
-                            pid = p.get("id", "")
-                            if pid and pid not in seen_ids:
-                                seen_ids.add(pid)
-                                postings.append(p)
+
+                        for posting in raw_result:
+                            posting_id = str(posting.get("id", ""))
+
+                            if posting_id and posting_id not in seen_ids:
+                                seen_ids.add(posting_id)
+                                postings.append(posting)
                                 new_count += 1
+
                         tool_result = (
                             f"search_jobs returned {len(raw_result)} postings; "
                             f"{new_count} new after dedup. "
                             f"Total so far: {len(postings)}."
                         )
+
                     else:
-                        # get_job_count or unexpected shape — just serialise
-                        tool_result = json.dumps(raw_result, default=str)
+                        tool_result = json.dumps(
+                            raw_result,
+                            default=str,
+                        )
+
                 except Exception as exc:
                     tool_result = f"Tool error: {exc}"
-                    errors.append(f"Tool '{tool_name}' error: {exc}")
-                    logger.warning("Tool call error (%s): %s", tool_name, exc)
+
+                    errors.append(
+                        f"Tool '{tool_name}' error: {exc}"
+                    )
+
+                    logger.warning(
+                        "Tool call error (%s): %s",
+                        tool_name,
+                        exc,
+                    )
 
             messages.append(
-                ToolMessage(content=str(tool_result), tool_call_id=tool_id)
+                ToolMessage(
+                    content=str(tool_result),
+                    tool_call_id=tool_id,
+                )
             )
 
     return {
@@ -299,28 +497,38 @@ def node_fetch(state: AgentState) -> dict:
 def node_broaden(state: AgentState) -> dict:
     """
     Widen the search when postings are too few:
-    - Extend date range to 60 days
+    - Extend date range to 60 / 90 days
     - Use only the broadest title variant
     - Optionally drop city to state/country level
     """
     plan = dict(state.get("search_plan", {}))
     retry_count = state.get("retry_count", 0) + 1
+
     errors: list[str] = list(state.get("error_log", []))
 
     if retry_count == 1:
         plan["date_range_days"] = 60
-        errors.append("Broadening: extended date range to 60 days")
+        errors.append(
+            "Broadening: extended date range to 60 days"
+        )
+
     else:
         plan["date_range_days"] = 90
-        # Use only the broadest variant
+
         variants = plan.get("title_variants", [])
+
         if len(variants) > 1:
             plan["title_variants"] = variants[-1:]
-        # Strip city from location, keep state/country
-        loc = plan.get("location", "")
-        if "," in loc:
-            plan["location"] = loc.split(",")[-1].strip()
-        errors.append("Broadening: extended to 90 days, using broadest title, widened location")
+
+        location = plan.get("location", "")
+
+        if "," in location:
+            plan["location"] = location.split(",")[-1].strip()
+
+        errors.append(
+            "Broadening: extended to 90 days, using broadest title, "
+            "widened location"
+        )
 
     return {
         "search_plan": plan,
@@ -329,18 +537,255 @@ def node_broaden(state: AgentState) -> dict:
     }
 
 
-# ─── Node 7: analyse ─────────────────────────────────────────────────────────
+# ─── Skill extraction helpers ────────────────────────────────────────────────
+
+SKILL_ALIASES = {
+    "Python": [
+        "python",
+    ],
+    "SQL": [
+        "sql",
+    ],
+    "Excel": [
+        "excel",
+        "microsoft excel",
+    ],
+    "Power BI": [
+        "power bi",
+    ],
+    "Tableau": [
+        "tableau",
+    ],
+    "R": [
+        "r programming",
+        "r language",
+    ],
+    "Statistics": [
+        "statistics",
+        "statistical analysis",
+    ],
+    "Machine Learning": [
+        "machine learning",
+        " ml ",
+        "scikit-learn",
+        "sklearn",
+    ],
+    "Deep Learning": [
+        "deep learning",
+    ],
+    "Data Analysis": [
+        "data analysis",
+        "data analytics",
+    ],
+    "Data Visualization": [
+        "data visualization",
+        "data visualisation",
+    ],
+    "Pandas": [
+        "pandas",
+    ],
+    "NumPy": [
+        "numpy",
+    ],
+    "ETL": [
+        "etl",
+        "extract transform load",
+    ],
+    "AWS": [
+        "aws",
+        "amazon web services",
+    ],
+    "Azure": [
+        "azure",
+        "microsoft azure",
+    ],
+    "Google Cloud": [
+        "google cloud",
+        "gcp",
+    ],
+    "Spark": [
+        "apache spark",
+        "pyspark",
+    ],
+    "Hadoop": [
+        "hadoop",
+    ],
+    "Java": [
+        "java",
+    ],
+    "JavaScript": [
+        "javascript",
+        "node.js",
+    ],
+    "C++": [
+        "c++",
+    ],
+    "Git": [
+        "git",
+        "github",
+    ],
+    "MongoDB": [
+        "mongodb",
+    ],
+    "PostgreSQL": [
+        "postgresql",
+        "postgres",
+    ],
+    "MySQL": [
+        "mysql",
+    ],
+    "HTML/CSS": [
+        "html",
+        "css",
+    ],
+    "Communication": [
+        "communication skills",
+        "verbal communication",
+        "written communication",
+    ],
+    "Problem Solving": [
+        "problem solving",
+        "problem-solving",
+    ],
+}
+
+
+def _extract_skills_from_posting(posting: dict) -> list[str]:
+    """
+    Extract known skills from the available posting text.
+
+    This is a deterministic fallback, not an LLM-generated classification.
+    """
+    searchable_fields = [
+        posting.get("title", ""),
+        posting.get("description", ""),
+        posting.get("category", ""),
+    ]
+
+    text = " ".join(str(value) for value in searchable_fields)
+    text = f" {text.lower()} "
+
+    found = []
+
+    for skill, aliases in SKILL_ALIASES.items():
+        for alias in aliases:
+            alias = alias.lower()
+
+            # Use word boundaries for short aliases to avoid false matches.
+            if alias.strip() in {"r", "ml", "sql", "aws", "git", "java"}:
+                pattern = r"(?<![a-z0-9+#])" + re.escape(alias.strip())
+                pattern += r"(?![a-z0-9+#])"
+
+                if re.search(pattern, text):
+                    found.append(skill)
+                    break
+
+            elif alias in text:
+                found.append(skill)
+                break
+
+    return found
+
+
+def _fallback_parse(
+    batch: list[dict],
+    skills: Counter,
+    employers: Counter,
+    salaries: list[float],
+    dates: list[str],
+) -> None:
+    """
+    Best-effort extraction directly from posting dictionaries when the LLM
+    fails to analyse a batch.
+    """
+    for posting in batch:
+        company = posting.get("company", "Unknown")
+
+        if isinstance(company, dict):
+            company = company.get("display_name", "Unknown")
+
+        if company:
+            employers[str(company)] += 1
+
+        created = posting.get("created", "")
+
+        if created:
+            dates.append(str(created)[:10])
+
+        for key in ("salary_min", "salary_max"):
+            value = posting.get(key)
+
+            if value is not None:
+                try:
+                    salary = float(value)
+
+                    if salary > 0:
+                        salaries.append(salary)
+
+                except (TypeError, ValueError):
+                    pass
+
+        for skill in _extract_skills_from_posting(posting):
+            skills[skill] += 1
+
+
+def _compact_posting(posting: dict) -> dict:
+    """
+    Reduce the amount of data sent to the LLM.
+
+    Large descriptions cause Groq token-per-minute errors.
+    200 chars is enough to identify skills and employer from the snippet.
+    """
+    company = posting.get("company", "Unknown")
+
+    if isinstance(company, dict):
+        company = company.get("display_name", "Unknown")
+
+    description = str(posting.get("description", ""))
+
+    return {
+        "id": posting.get("id"),
+        "title": posting.get("title", ""),
+        "company": company,
+        "location": posting.get("location", ""),
+        "category": posting.get("category", ""),
+        "description": description[:200],
+        "salary_min": posting.get("salary_min"),
+        "salary_max": posting.get("salary_max"),
+        "created": posting.get("created", ""),
+    }
+
+
+def _chunk(lst: list, size: int) -> list[list]:
+    """Split a list into fixed-size batches."""
+    return [
+        lst[i:i + size]
+        for i in range(0, len(lst), size)
+    ]
+
+
+# ─── Node 7: analyse ──────────────────────────────────────────────────────────
 
 def node_analyse(state: AgentState) -> dict:
     """
-    Analyse postings in batches (≤BATCH_SIZE each), then merge results.
-    Handles >200 postings safely by batching.
+    Analyse postings in small batches and merge the results.
+
+    Improvements:
+    - Sends compact posting data instead of entire API responses.
+    - Limits each batch to BATCH_SIZE postings.
+    - Adds a delay between batches to reduce TPM pressure.
+    - Handles malformed LLM JSON.
+    - Extracts skills, employers, dates and salaries locally if a batch fails.
+    - Preserves the existing analysis state structure.
     """
     postings = state.get("postings", [])
     errors: list[str] = list(state.get("error_log", []))
 
     if not postings:
-        errors.append("No postings to analyse; brief will note data scarcity")
+        errors.append(
+            "No postings to analyse; brief will note data scarcity"
+        )
+
         return {
             "analysis": {
                 "skills": {},
@@ -358,123 +803,204 @@ def node_analyse(state: AgentState) -> dict:
 
     merged_skills: Counter = Counter()
     merged_employers: Counter = Counter()
+
     all_salary_values: list[float] = []
     all_dates: list[str] = []
+
     salary_period = "annual"
 
-    for i, batch in enumerate(batches):
-        try:
-            batch_json = json.dumps(batch, default=str)
-            messages = [
-                SystemMessage(content=ANALYSE_SYSTEM),
-                HumanMessage(
-                    content=ANALYSE_USER.format(n=len(batch), postings_json=batch_json)
-                ),
-            ]
-            response = llm.invoke(messages)
-            raw = response.content.strip()
-            if raw.startswith("```"):
-                raw = raw.split("```")[1]
-                if raw.startswith("json"):
-                    raw = raw[4:]
-            raw = raw.strip()
+    for batch_index, batch in enumerate(batches):
+        # Avoid sending unnecessary API fields and long descriptions.
+        compact_batch = [
+            _compact_posting(posting)
+            for posting in batch
+        ]
 
-            result: dict = json.loads(raw)
-            merged_skills.update(result.get("skills", {}))
-            merged_employers.update(result.get("employers", {}))
-            all_salary_values.extend(result.get("salary_values", []))
-            all_dates.extend(result.get("posting_dates", []))
-            if result.get("salary_period"):
-                salary_period = result["salary_period"]
-        except Exception as exc:
-            errors.append(f"Analysis batch {i+1} error: {exc}")
-            logger.warning("Analysis batch error: %s", exc)
-            # Fall back to parsing directly from posting dicts for this batch
-            _fallback_parse(batch, merged_skills, merged_employers, all_salary_values, all_dates)
+        batch_json = json.dumps(
+            compact_batch,
+            default=str,
+            ensure_ascii=False,
+        )
 
-    # Also parse salary directly from posting fields as a supplement
-    for p in postings:
-        s_min = p.get("salary_min")
-        s_max = p.get("salary_max")
-        if s_min and isinstance(s_min, (int, float)):
-            all_salary_values.append(float(s_min))
-        if s_max and isinstance(s_max, (int, float)):
-            all_salary_values.append(float(s_max))
+        messages = [
+            SystemMessage(content=ANALYSE_SYSTEM),
+            HumanMessage(
+                content=ANALYSE_USER.format(
+                    n=len(compact_batch),
+                    postings_json=batch_json,
+                )
+            ),
+        ]
 
-    return {
-        "analysis": {
-            "skills": dict(merged_skills),
-            "salary_values": all_salary_values,
-            "salary_period": salary_period,
-            "employers": dict(merged_employers),
-            "posting_dates": all_dates,
-            "total": len(postings),
-        },
-        "error_log": errors,
+        # Retry up to 2 times on empty-response / rate-limit errors.
+        # Each retry waits 65 s so the per-minute token bucket fully resets.
+        batch_succeeded = False
+        last_exc: Exception | None = None
+
+        for attempt in range(3):
+            if attempt > 0:
+                wait = 65
+                logger.info(
+                    "Batch %s/%s retry %s — waiting %ds for rate-limit reset",
+                    batch_index + 1, len(batches), attempt, wait,
+                )
+                time.sleep(wait)
+
+            try:
+                result = _invoke_json(messages, llm)
+
+                if not isinstance(result, dict):
+                    raise ValueError(
+                        "Expected a JSON object from the analysis model"
+                    )
+
+                _safe_counter_update(
+                    merged_skills,
+                    result.get("skills", {}),
+                )
+
+                _safe_counter_update(
+                    merged_employers,
+                    result.get("employers", {}),
+                )
+
+                all_salary_values.extend(
+                    _safe_float_list(
+                        result.get("salary_values", [])
+                    )
+                )
+
+                posting_dates = result.get("posting_dates", [])
+
+                if isinstance(posting_dates, list):
+                    all_dates.extend(
+                        str(date)[:10]
+                        for date in posting_dates
+                        if date
+                    )
+
+                if result.get("salary_period"):
+                    salary_period = str(result["salary_period"])
+
+                logger.info(
+                    "Analysis batch %s/%s completed (attempt %s)",
+                    batch_index + 1, len(batches), attempt + 1,
+                )
+
+                batch_succeeded = True
+                break
+
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "Analysis batch %s/%s attempt %s failed: %s",
+                    batch_index + 1, len(batches), attempt + 1, exc,
+                )
+
+        if not batch_succeeded:
+            error_message = (
+                f"Analysis batch {batch_index + 1} error: {last_exc}"
+            )
+            errors.append(error_message)
+            logger.warning(
+                "Analysis batch %s/%s failed after all retries — using fallback",
+                batch_index + 1, len(batches),
+            )
+            # Recover useful information without the LLM.
+            _fallback_parse(
+                batch,
+                merged_skills,
+                merged_employers,
+                all_salary_values,
+                all_dates,
+            )
+
+        # Pause between batches (not after the final one).
+        if batch_index < len(batches) - 1:
+            logger.info(
+                "Waiting %s seconds before next analysis batch",
+                BATCH_DELAY_SECONDS,
+            )
+            time.sleep(BATCH_DELAY_SECONDS)
+
+    # Add salary values from the original posting fields only when the
+    # analysis/fallback process did not recover any salary values.
+    #
+    # This avoids counting the same salary values twice.
+    if not all_salary_values:
+        for posting in postings:
+            for key in ("salary_min", "salary_max"):
+                value = posting.get(key)
+
+                if value is not None:
+                    try:
+                        salary = float(value)
+
+                        if salary > 0:
+                            all_salary_values.append(salary)
+
+                    except (TypeError, ValueError):
+                        pass
+
+    analysis = {
+        "skills": dict(merged_skills),
+        "salary_values": all_salary_values,
+        "salary_period": salary_period,
+        "employers": dict(merged_employers),
+        "posting_dates": all_dates,
+        "total": len(postings),
     }
 
+    logger.info(
+        "Analysis completed: %s postings, %s skills, "
+        "%s employers, %s salary values",
+        len(postings),
+        len(merged_skills),
+        len(merged_employers),
+        len(all_salary_values),
+    )
 
-def _fallback_parse(
-    batch: list[dict],
-    skills: Counter,
-    employers: Counter,
-    salaries: list[float],
-    dates: list[str],
-) -> None:
-    """Best-effort extraction directly from posting dicts when LLM fails."""
-    for p in batch:
-        company = p.get("company", "Unknown")
-        if company:
-            employers[company] += 1
-        created = p.get("created", "")
-        if created:
-            dates.append(created[:10])
-        s_min = p.get("salary_min")
-        s_max = p.get("salary_max")
-        if s_min:
-            try:
-                salaries.append(float(s_min))
-            except (TypeError, ValueError):
-                pass
-        if s_max:
-            try:
-                salaries.append(float(s_max))
-            except (TypeError, ValueError):
-                pass
-
-
-def _chunk(lst: list, size: int) -> list[list]:
-    return [lst[i : i + size] for i in range(0, len(lst), size)]
+    return {
+        "analysis": analysis,
+        "error_log": errors,
+    }
 
 
 # ─── Node 8: write brief ──────────────────────────────────────────────────────
 
 def node_write_brief(state: AgentState) -> dict:
     """
-    Generate the final structured MarketBrief via LLM with structured output.
-    Falls back to assembling the brief programmatically if the LLM fails.
+    Generate the final structured MarketBrief.
+
+    Strategy:
+      1. For Groq, request JSON and validate it with Pydantic.
+      2. For other providers, try structured output.
+      3. If generation or validation fails, build a programmatic fallback.
     """
-    llm = get_llm()
+    # Use a larger token budget for the brief — it's a large JSON object.
+    llm = get_brief_llm()
+
     analysis = state.get("analysis", {})
     errors: list[str] = list(state.get("error_log", []))
     postings = state.get("postings", [])
 
-    # Compute salary stats programmatically to give the LLM clean numbers
-    salary_stats = _compute_salary_stats(analysis.get("salary_values", []), len(postings))
+    salary_stats = _compute_salary_stats(
+        analysis.get("salary_values", []),
+        len(postings),
+    )
 
     enriched_analysis = {
         **analysis,
         "salary_stats": salary_stats,
         "top_skills_sorted": sorted(
-            analysis.get("skills", {}).items(), key=lambda x: -x[1]
+            analysis.get("skills", {}).items(),
+            key=lambda item: -item[1],
         )[:20],
         "top_employers_sorted": sorted(
-            analysis.get("employers", {}).items(), key=lambda x: -x[1]
+            analysis.get("employers", {}).items(),
+            key=lambda item: -item[1],
         )[:10],
     }
-
-    # Try structured output (LLM bound to MarketBrief schema)
-    structured_llm = llm.with_structured_output(MarketBrief)
 
     messages = [
         SystemMessage(content=BRIEF_SYSTEM),
@@ -483,30 +1009,88 @@ def node_write_brief(state: AgentState) -> dict:
                 role=state.get("role", ""),
                 location=state.get("location", ""),
                 currency=state.get("currency", "USD"),
-                analysis_json=json.dumps(enriched_analysis, default=str),
-                questions=state.get("clarifying_questions", []),
-                answers=state.get("clarification_answers", "none"),
+                analysis_json=json.dumps(
+                    enriched_analysis,
+                    default=str,
+                ),
+                questions=json.dumps(state.get("clarifying_questions", [])),
+                answers=(
+                    state.get("clarification_answers", "") or "none"
+                ),
                 retry_count=state.get("retry_count", 0),
-                error_log=errors,
+                error_log="; ".join(errors) if errors else "none",
             )
         ),
     ]
 
     brief: MarketBrief | None = None
-    for attempt in range(2):
-        try:
-            brief = structured_llm.invoke(messages)
-            break
-        except Exception as exc:
-            errors.append(f"Brief generation attempt {attempt+1} failed: {exc}")
-            logger.warning("Brief attempt %d failed: %s", attempt + 1, exc)
 
+    provider = os.environ.get(
+        "LLM_PROVIDER",
+        "groq",
+    ).lower()
+
+    if provider == "groq":
+        # Groq: avoid forced tool calling for the final brief.
+        try:
+            response = llm.invoke(messages)
+            brief_dict = _parse_json_response(response)
+
+            if not isinstance(brief_dict, dict):
+                raise ValueError(
+                    "Expected a JSON object for MarketBrief"
+                )
+
+            brief = MarketBrief.model_validate(brief_dict)
+
+        except Exception as exc:
+            errors.append(
+                f"Groq JSON output failed: {exc}"
+            )
+
+            logger.warning(
+                "Groq JSON output failed: %s",
+                exc,
+            )
+
+    else:
+        try:
+            structured_llm = llm.with_structured_output(
+                MarketBrief
+            )
+
+            brief = structured_llm.invoke(messages)
+
+            if isinstance(brief, dict):
+                brief = MarketBrief.model_validate(brief)
+
+        except Exception as exc:
+            errors.append(
+                f"Structured output attempt failed: {exc}"
+            )
+
+            logger.warning(
+                "Structured output failed: %s",
+                exc,
+            )
+
+    # Programmatic fallback if the LLM output is invalid or unavailable.
     if brief is None:
-        # Hard fallback: build the brief from computed stats
-        brief = _build_fallback_brief(state, enriched_analysis, salary_stats, errors)
+        brief = _build_fallback_brief(
+            state,
+            enriched_analysis,
+            salary_stats,
+            errors,
+        )
 
     brief_dict = brief.model_dump()
-    brief_json = json.dumps(brief_dict, indent=2, default=str)
+
+    brief_json = json.dumps(
+        brief_dict,
+        indent=2,
+        default=str,
+    )
+
     brief_markdown = _render_markdown(brief_dict)
 
     return {
@@ -516,8 +1100,24 @@ def node_write_brief(state: AgentState) -> dict:
     }
 
 
-def _compute_salary_stats(salary_values: list[float], total_postings: int) -> dict:
-    clean = [v for v in salary_values if v and v > 1000]  # filter obvious non-annual values
+# ─── Salary statistics ────────────────────────────────────────────────────────
+
+def _compute_salary_stats(
+    salary_values: list[float],
+    total_postings: int,
+) -> dict:
+    """Calculate salary statistics from available salary values."""
+    clean = []
+
+    for value in salary_values:
+        try:
+            number = float(value)
+
+            if number > 1000:
+                clean.append(number)
+
+        except (TypeError, ValueError):
+            continue
 
     if not clean:
         return {
@@ -531,13 +1131,17 @@ def _compute_salary_stats(salary_values: list[float], total_postings: int) -> di
         }
 
     clean.sort()
+
     n = len(clean)
+
     median = statistics.median(clean)
     p25 = clean[max(0, n // 4 - 1)]
     p75 = clean[min(n - 1, 3 * n // 4)]
 
-    # Rough disclosure rate: number of postings that had any salary / total
-    disclosure_rate = min(1.0, n / max(total_postings * 2, 1))  # *2 because we store min+max
+    disclosure_rate = min(
+        1.0,
+        n / max(total_postings * 2, 1),
+    )
 
     return {
         "min": round(min(clean)),
@@ -550,13 +1154,15 @@ def _compute_salary_stats(salary_values: list[float], total_postings: int) -> di
     }
 
 
+# ─── Programmatic fallback brief ─────────────────────────────────────────────
+
 def _build_fallback_brief(
     state: AgentState,
     analysis: dict,
     salary_stats: dict,
     errors: list[str],
 ) -> MarketBrief:
-    """Programmatic fallback when both LLM attempts fail."""
+    """Programmatic fallback when LLM brief generation fails."""
     from .schemas import (
         Compensation,
         DemandVolume,
@@ -567,10 +1173,21 @@ def _build_fallback_brief(
     )
 
     top_skills = [
-        SkillCount(skill=s, count=c)
-        for s, c in analysis.get("top_skills_sorted", [])[:15]
+        SkillCount(skill=skill, count=count)
+        for skill, count in analysis.get(
+            "top_skills_sorted",
+            [],
+        )[:15]
     ]
-    top_employers = [e for e, _ in analysis.get("top_employers_sorted", [])[:5]]
+
+    top_employers = [
+        employer
+        for employer, _ in analysis.get(
+            "top_employers_sorted",
+            [],
+        )[:5]
+    ]
+
     total = analysis.get("total", 0)
 
     comp = Compensation(
@@ -580,18 +1197,31 @@ def _build_fallback_brief(
         salary_p25=salary_stats.get("p25"),
         salary_p75=salary_stats.get("p75"),
         currency=state.get("currency", "USD"),
-        period="annual",
-        disclosure_rate=salary_stats.get("disclosure_rate", 0.0),
+        period=analysis.get("salary_period", "annual"),
+        disclosure_rate=salary_stats.get(
+            "disclosure_rate",
+            0.0,
+        ),
         note=salary_stats.get("note"),
     )
 
-    outlook = "Competitive" if total >= MIN_POSTINGS else "Hard to fill"
+    outlook = (
+        "Competitive"
+        if total >= MIN_POSTINGS
+        else "Hard to fill"
+    )
 
     return MarketBrief(
         role=state.get("role", ""),
         location=state.get("location", ""),
-        summary=f"Found {total} postings for {state.get('role','')} in {state.get('location','')}. "
-                f"Data gathered from Adzuna. Analysis produced via fallback due to LLM errors.",
+        summary=(
+            f"Found {total} postings for "
+            f"{state.get('role', '')} in "
+            f"{state.get('location', '')}. "
+            "Data gathered from Adzuna. "
+            "Analysis produced via programmatic fallback "
+            "because LLM brief generation failed."
+        ),
         demand=DemandVolume(
             total_postings=total,
             postings_last_30_days=total,
@@ -601,81 +1231,167 @@ def _build_fallback_brief(
         top_skills=top_skills,
         insights=[
             Insight(
-                finding=f"Found {total} postings. Brief generated via fallback.",
+                finding=(
+                    f"Found {total} postings. "
+                    "Brief generated via fallback."
+                ),
                 confidence="Low",
                 postings_behind=total,
             )
         ],
         recommendations=Recommendations(
             suggested_title=state.get("role", ""),
-            salary_band=f"{comp.salary_p25}–{comp.salary_p75} {comp.currency}/yr"
-                        if comp.salary_p25 else "Insufficient salary data",
-            top_skills=[s.skill for s in top_skills[:5]],
+            salary_band=(
+                f"{comp.salary_p25}–{comp.salary_p75} "
+                f"{comp.currency}/yr"
+                if comp.salary_p25
+                else "Insufficient salary data"
+            ),
+            top_skills=[
+                skill.skill
+                for skill in top_skills[:5]
+            ],
         ),
         hiring_outlook=outlook,
-        hiring_outlook_reason="Based on posting count only; full analysis unavailable.",
-        run_notes=f"Errors: {'; '.join(errors)}. Retry count: {state.get('retry_count', 0)}.",
+        hiring_outlook_reason=(
+            "Based on posting count only; "
+            "full analysis unavailable."
+        ),
+        run_notes=(
+            f"Errors: {'; '.join(errors)}. "
+            f"Retry count: {state.get('retry_count', 0)}."
+        ),
     )
 
 
+# ─── Markdown renderer ────────────────────────────────────────────────────────
+
 def _render_markdown(brief: dict) -> str:
-    """Convert a MarketBrief dict to readable Markdown."""
+    """Convert a MarketBrief dictionary to readable Markdown."""
     role = brief.get("role", "")
     location = brief.get("location", "")
+
     lines = [
         f"# Talent Market Brief: {role} · {location}",
         "",
-        f"## Summary",
+        "## Summary",
         brief.get("summary", ""),
         "",
-        f"## Hiring Outlook",
-        f"**{brief.get('hiring_outlook', '')}** — {brief.get('hiring_outlook_reason', '')}",
+        "## Hiring Outlook",
+        (
+            f"**{brief.get('hiring_outlook', '')}** — "
+            f"{brief.get('hiring_outlook_reason', '')}"
+        ),
         "",
         "## Demand & Volume",
     ]
+
     demand = brief.get("demand", {})
+
     lines += [
-        f"- Total postings found: **{demand.get('total_postings', 0)}**",
-        f"- Postings (last 30 days): **{demand.get('postings_last_30_days', 0)}**",
-        f"- Top hiring employers: {', '.join(demand.get('top_hiring_employers', []) or ['—'])}",
+        (
+            f"- Total postings found: "
+            f"**{demand.get('total_postings', 0)}**"
+        ),
+        (
+            f"- Postings (last 30 days): "
+            f"**{demand.get('postings_last_30_days', 0)}**"
+        ),
+        (
+            "- Top hiring employers: "
+            f"{', '.join(demand.get('top_hiring_employers', []) or ['—'])}"
+        ),
         "",
         "## Compensation",
     ]
+
     comp = brief.get("compensation", {})
+
     currency = comp.get("currency", "USD")
     period = comp.get("period", "annual")
+
     if comp.get("salary_median"):
         lines += [
-            f"- Median: **{currency} {comp['salary_median']:,.0f}/{period[:2]}**",
-            f"- Middle 50%: {currency} {comp.get('salary_p25',0):,.0f} – {currency} {comp.get('salary_p75',0):,.0f}",
-            f"- Range: {currency} {comp.get('salary_min',0):,.0f} – {currency} {comp.get('salary_max',0):,.0f}",
-            f"- Salary disclosure rate: {comp.get('disclosure_rate', 0)*100:.0f}% of postings",
+            (
+                f"- Median: **{currency} "
+                f"{comp['salary_median']:,.0f}/{period[:2]}**"
+            ),
+            (
+                f"- Middle 50%: {currency} "
+                f"{comp.get('salary_p25', 0):,.0f} – "
+                f"{currency} {comp.get('salary_p75', 0):,.0f}"
+            ),
+            (
+                f"- Range: {currency} "
+                f"{comp.get('salary_min', 0):,.0f} – "
+                f"{currency} {comp.get('salary_max', 0):,.0f}"
+            ),
+            (
+                f"- Salary disclosure rate: "
+                f"{comp.get('disclosure_rate', 0) * 100:.0f}% "
+                "of postings"
+            ),
         ]
+
         if comp.get("note"):
             lines.append(f"- ⚠️ Note: {comp['note']}")
+
     else:
         lines.append("- No salary data available in postings")
-    lines += ["", "## Top Skills"]
-    for s in brief.get("top_skills", [])[:15]:
-        lines.append(f"- {s.get('skill', '')} ({s.get('count', 0)} postings)")
 
-    lines += ["", "## Insights"]
-    for ins in brief.get("insights", []):
-        badge = {"High": "🟢", "Medium": "🟡", "Low": "🔴"}.get(ins.get("confidence", ""), "⚪")
+    lines += [
+        "",
+        "## Top Skills",
+    ]
+
+    for skill in brief.get("top_skills", [])[:15]:
         lines.append(
-            f"- {badge} **[{ins.get('confidence','')}]** {ins.get('finding','')} "
-            f"*(n={ins.get('postings_behind',0)})*"
+            f"- {skill.get('skill', '')} "
+            f"({skill.get('count', 0)} postings)"
         )
 
-    rec = brief.get("recommendations", {})
+    lines += [
+        "",
+        "## Insights",
+    ]
+
+    for insight in brief.get("insights", []):
+        badge = {
+            "High": "🟢",
+            "Medium": "🟡",
+            "Low": "🔴",
+        }.get(
+            insight.get("confidence", ""),
+            "⚪",
+        )
+
+        lines.append(
+            f"- {badge} "
+            f"**[{insight.get('confidence', '')}]** "
+            f"{insight.get('finding', '')} "
+            f"*(n={insight.get('postings_behind', 0)})*"
+        )
+
+    recommendations = brief.get("recommendations", {})
+
     lines += [
         "",
         "## Recommendations",
-        f"- **Suggested title:** {rec.get('suggested_title', '')}",
-        f"- **Salary band:** {rec.get('salary_band', '')}",
-        f"- **Lead skills:** {', '.join(rec.get('top_skills', []))}",
+        (
+            f"- **Suggested title:** "
+            f"{recommendations.get('suggested_title', '')}"
+        ),
+        (
+            f"- **Salary band:** "
+            f"{recommendations.get('salary_band', '')}"
+        ),
+        (
+            f"- **Lead skills:** "
+            f"{', '.join(recommendations.get('top_skills', []))}"
+        ),
         "",
         "## Run Notes",
         brief.get("run_notes", ""),
     ]
+
     return "\n".join(lines)

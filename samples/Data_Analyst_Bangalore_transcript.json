@@ -3,7 +3,11 @@
   "location": "Bangalore",
   "clarifying_questions": [],
   "clarification_answers": "",
-  "postings_analysed": 47,
+  "postings_analysed": 50,
   "retry_count": 0,
-  "error_log": []
+  "error_log": [
+    "Analysis batch 1 error: LLM returned an empty response",
+    "Analysis batch 5 error: LLM returned an empty response",
+    "Groq JSON output failed: Could not parse JSON from LLM response: {\n  \"role\": \"Data Analyst\",\n  \"location\": \"Bangalore\",\n  \"summary\": \"The Bangalore data analyst market shows steady demand with 50 recent postings, dominated by tech and industrial firms. Salary offers range from 1.1M to 1.8M INR, but compensation disclosures are rare. Key skills focus on ETL, data pipelines, and analytics.\",\n  \"demand\": {\n    \"total_postings\": 50,\n    \"postings_last_30_days\": 50,\n    \"top_hiring_employers\": [\n      \"Cisco\",\n      \"Schneider Electric\",\n      \"Oracle\",\n      \"Inf"
+  ]
 }

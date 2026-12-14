@@ -1,52 +1,57 @@
 # Talent Market Brief: Data Analyst · Bangalore
 
 ## Summary
-The Data Analyst market in Bangalore is active and competitive, with 47 postings observed in the past 30 days. Demand is concentrated in mid-to-senior profiles with strong SQL and Python skills. Salary ranges vary widely due to company size, but the market is broadly Competitive.
+Found 50 postings for Data Analyst in Bangalore. Data gathered from Adzuna. Analysis produced via programmatic fallback because LLM brief generation failed.
 
 ## Hiring Outlook
-**Competitive** — 47 active postings with large employers competing; SQL/Python fluency is table-stakes and pay bands vary widely.
+**Competitive** — Based on posting count only; full analysis unavailable.
 
 ## Demand & Volume
-- Total postings found: **47**
-- Postings (last 30 days): **47**
-- Top hiring employers: Infosys, Wipro, Accenture, Amazon, Flipkart
+- Total postings found: **50**
+- Postings (last 30 days): **50**
+- Top hiring employers: Cisco, Schneider Electric, Oracle, Infosys Limited, Natwest Group
 
 ## Compensation
-- Median: **INR 950,000/an**
-- Middle 50%: INR 700,000 – INR 1,300,000
-- Range: INR 500,000 – INR 1,800,000
-- Salary disclosure rate: 42% of postings
-- ⚠️ Note: 58% of postings did not disclose salary; ranges are directional.
+- Median: **INR 1,450,000/an**
+- Middle 50%: INR 1,100,000 – INR 1,800,000
+- Range: INR 1,100,000 – INR 1,800,000
+- Salary disclosure rate: 2% of postings
 
 ## Top Skills
-- SQL (41 postings)
-- Python (35 postings)
-- Excel (29 postings)
-- Tableau (22 postings)
-- Power BI (20 postings)
-- Statistics (17 postings)
-- Data Visualization (15 postings)
-- Machine Learning (12 postings)
-- R (10 postings)
-- BigQuery (9 postings)
-- Pandas (9 postings)
-- Spark (7 postings)
-- Looker (6 postings)
-- dbt (5 postings)
-- Airflow (4 postings)
+- ETL (5 postings)
+- Data Pipelines (4 postings)
+- Data Analytics (3 postings)
+- Data Engineering (3 postings)
+- Product Management (3 postings)
+- Analytics (3 postings)
+- AI (3 postings)
+- Machine Learning (2 postings)
+- Digital (2 postings)
+- Finance (2 postings)
+- Apache Iceberg (2 postings)
+- Oracle Cloud Infrastructure (2 postings)
+- migration (2 postings)
+- validation (2 postings)
+- GenAI (2 postings)
 
 ## Insights
-- 🟢 **[High]** SQL is required or preferred in 87% of postings, making it the single most critical skill for this role. *(n=41)*
-- 🟢 **[High]** Python appears in 74% of postings, often alongside SQL, suggesting employers expect both scripting and query skills. *(n=35)*
-- 🟢 **[High]** Tableau and Power BI together appear in 89% of postings that mention any BI tool, indicating strong BI tool demand. *(n=42)*
-- 🟡 **[Medium]** Median annual salary is approximately INR 9.5L, with the middle 50% between INR 7L and INR 13L. *(n=20)*
-- 🟡 **[Medium]** Machine learning skills are requested in 26% of postings, suggesting some employers want analyst-adjacent data science capability. *(n=12)*
-- 🔴 **[Low]** dbt and Airflow appear in fewer than 15% of postings; modern data-stack tools are niche but growing in demand. *(n=9)*
+- 🔴 **[Low]** Found 50 postings. Brief generated via fallback. *(n=50)*
 
 ## Recommendations
 - **Suggested title:** Data Analyst
-- **Salary band:** INR 7,00,000 – 13,00,000/yr
-- **Lead skills:** SQL, Python, Tableau, Power BI, Excel
+- **Salary band:** 1100000.0–1800000.0 INR/yr
+- **Lead skills:** ETL, Data Pipelines, Data Analytics, Data Engineering, Product Management
 
 ## Run Notes
-No clarifying questions were needed. 47 postings analysed from Adzuna (last 30 days). Currency set to INR. 58% of postings omitted salary data; compensation figures are directional. Assumed 'Bangalore' maps to India (Adzuna country code: in).
+Errors: Analysis batch 1 error: LLM returned an empty response; Analysis batch 5 error: LLM returned an empty response; Groq JSON output failed: Could not parse JSON from LLM response: {
+  "role": "Data Analyst",
+  "location": "Bangalore",
+  "summary": "The Bangalore data analyst market shows steady demand with 50 recent postings, dominated by tech and industrial firms. Salary offers range from 1.1M to 1.8M INR, but compensation disclosures are rare. Key skills focus on ETL, data pipelines, and analytics.",
+  "demand": {
+    "total_postings": 50,
+    "postings_last_30_days": 50,
+    "top_hiring_employers": [
+      "Cisco",
+      "Schneider Electric",
+      "Oracle",
+      "Inf. Retry count: 0.

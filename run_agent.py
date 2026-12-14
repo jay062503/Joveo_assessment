@@ -24,8 +24,13 @@ load_dotenv()
 
 def _check_env() -> None:
     missing = []
-    if not os.environ.get("OPENAI_API_KEY") and os.environ.get("LLM_PROVIDER", "openai") == "openai":
+    provider = os.environ.get("LLM_PROVIDER", "groq").lower()
+    if provider == "groq" and not os.environ.get("GROQ_API_KEY"):
+        missing.append("GROQ_API_KEY")
+    elif provider == "openai" and not os.environ.get("OPENAI_API_KEY"):
         missing.append("OPENAI_API_KEY")
+    elif provider == "anthropic" and not os.environ.get("ANTHROPIC_API_KEY"):
+        missing.append("ANTHROPIC_API_KEY")
     if not os.environ.get("ADZUNA_APP_ID"):
         missing.append("ADZUNA_APP_ID")
     if not os.environ.get("ADZUNA_APP_KEY"):

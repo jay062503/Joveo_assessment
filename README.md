@@ -2,16 +2,19 @@
 
 A human-in-the-loop AI agent built with **LangGraph** and **LangChain** that turns a hiring request into an evidence-backed talent market brief — open roles, compensation ranges, in-demand skills, and hiring outlook.
 
+**LLM:** Groq (`llama-3.3-70b-versatile`) — fast, free-tier API, supports tool-calling and structured output.  
+**Jobs data:** Adzuna API — real current postings, free tier available.
+
 ---
 
 ## What it does
 
 1. **Intake** — accepts a role and location (plus optional seniority / remote / currency).
 2. **Clarify** — if the request is ambiguous (e.g. "Engineer, Texas"), the agent pauses and asks the user 1–3 targeted questions, then resumes.
-3. **Plan & Fetch** — generates a search plan (title variants, date range) and fetches real job postings from the Adzuna API.
+3. **Plan & Fetch** — generates a search plan (title variants, date range) and fetches real job postings from Adzuna via LLM-driven tool calls.
 4. **Broaden** — if fewer than 10 relevant postings are found, the agent widens the search and retries (at most twice).
-5. **Analyse** — passes postings to an LLM in batches (up to 40 each), extracts skills, employers and salary data, then merges results.
-6. **Brief** — produces a structured `MarketBrief` via Pydantic-validated structured output, rendered as both JSON and Markdown.
+5. **Analyse** — passes postings to the LLM in batches of 40, extracts skills, employers and salary data, then merges results.
+6. **Brief** — produces a structured `MarketBrief` via Pydantic-validated output, rendered as both JSON and Markdown.
 
 ---
 
@@ -27,15 +30,15 @@ A human-in-the-loop AI agent built with **LangGraph** and **LangChain** that tur
 │   ├── nodes.py          # All graph node functions
 │   ├── graph.py          # StateGraph definition, routing functions, compile_graph()
 │   ├── prompts.py        # All prompt templates
-│   └── llm.py            # LLM initialisation (OpenAI default, Anthropic optional)
+│   └── llm.py            # LLM initialisation (Groq default, OpenAI/Anthropic optional)
 ├── api/
 │   ├── main.py           # FastAPI backend (POST /run, POST /resume/{id}, GET /status/{id})
-│   └── ui.html           # Minimal web UI with clarification panel
+│   └── ui.html           # Web UI with progress stepper, clarification panel, download buttons
 ├── samples/
-│   ├── Data_Analyst_Bangalore.json        # Sample 1 — clear request, no pause
+│   ├── Data_Analyst_Bangalore.json
 │   ├── Data_Analyst_Bangalore.md
 │   ├── Data_Analyst_Bangalore_transcript.json
-│   ├── Engineer_Texas.json                # Sample 2 — ambiguous, clarification triggered
+│   ├── Engineer_Texas.json
 │   ├── Engineer_Texas.md
 │   └── Engineer_Texas_transcript.json
 ├── run_agent.py          # CLI entry-point
@@ -49,11 +52,10 @@ A human-in-the-loop AI agent built with **LangGraph** and **LangChain** that tur
 
 ## Setup
 
-### 1. Clone and install dependencies
+### 1. Install dependencies
 
 ```bash
-git clone <your-repo-url>
-cd talent-market-scout
+cd "joveo - gpt"
 pip install -r requirements.txt
 ```
 
@@ -67,18 +69,29 @@ Edit `.env` and fill in:
 
 | Variable | Where to get it |
 |---|---|
-| `OPENAI_API_KEY` | [platform.openai.com](https://platform.openai.com) |
-| `ADZUNA_APP_ID` | [developer.adzuna.com](https://developer.adzuna.com) (free) |
+| `GROQ_API_KEY` | [console.groq.com](https://console.groq.com) — free tier, no credit card |
+| `ADZUNA_APP_ID` | [developer.adzuna.com](https://developer.adzuna.com) — free |
 | `ADZUNA_APP_KEY` | Same as above |
 
 > **Never commit your `.env` file.** It is in `.gitignore`.
 
-### 3. (Optional) Use Anthropic instead of OpenAI
+### 3. (Optional) Use a different LLM
 
 ```env
+# OpenAI
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
+
+# Anthropic
 LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-3-5-haiku-20241022
+```
+
+Install the matching package:
+```bash
+pip install langchain-openai      # for OpenAI
+pip install langchain-anthropic   # for Anthropic
 ```
 
 ---
@@ -108,7 +121,12 @@ uvicorn api.main:app --reload --port 8000
 
 Then open [http://localhost:8000](http://localhost:8000).
 
-The web UI handles the human-in-the-loop pause: when the agent needs clarification, a panel appears with the questions and a text area for answers.
+The web UI features:
+- **Progress stepper** showing which graph node is active
+- **Clarification panel** that surfaces agent questions and resumes on submit
+- **Rich Markdown view** with inline confidence badges
+- **Quick-glance metric tiles** (postings count, median salary, hiring outlook)
+- **Download buttons** for `.md` and `.json` output
 
 ---
 
@@ -140,18 +158,19 @@ Two routing decisions:
 | `MemorySaver` checkpointer | `src/graph.py:compile_graph()` |
 | Conditional edges for both routing decisions | `src/graph.py:route_after_clarity_check`, `route_after_fetch` |
 | Jobs API as LangChain `@tool` | `src/tools.py:search_jobs`, `get_job_count` |
-| Structured output via Pydantic | `src/schemas.py:MarketBrief`, `llm.with_structured_output(MarketBrief)` |
+| Structured output via Pydantic | `src/schemas.py:MarketBrief`, with JSON-parse fallback for Groq |
 | Batch analysis for >200 postings | `src/nodes.py:node_analyse` — batches of 40, results merged |
-| Edge case handling | Retry loop, fallback brief, salary normalisation notes, API error retry |
-| Web UI | `api/main.py` + `api/ui.html` |
+| Edge case handling | Retry loop, fallback brief, salary normalisation, API error retry |
+| Web UI | `api/main.py` + `api/ui.html` — progress stepper, downloads |
+| Free LLM | Groq free tier (`llama-3.3-70b-versatile`) — no credit card needed |
 
 ---
 
 ## Known limitations
 
 - **Location mapping** defaults to US for unrecognised locations (noted in run_notes).
-- **Adzuna coverage** is thinner for some countries and niche roles — the agent notes this in the brief.
-- **Salary disclosure** is typically 40–60%; compensation figures are directional, not definitive.
+- **Adzuna coverage** is thinner for some countries and niche roles.
+- **Salary disclosure** is typically 40–60%; compensation figures are directional.
 - **Skill extraction** depends on LLM quality; rare spelling variants may not always be merged.
 - See `WRITEUP.md` for a full honest assessment of failure modes.
 

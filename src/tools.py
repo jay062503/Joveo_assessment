@@ -134,7 +134,7 @@ def search_jobs(
                 "location": location_str or r.get("location", {}).get("display_name", ""),
                 "salary_min": r.get("salary_min"),
                 "salary_max": r.get("salary_max"),
-                "description": r.get("description", "")[:800],  # truncate for context window
+                "description": r.get("description", "")[:350],  # truncate for context window
                 "created": r.get("created", ""),
                 "redirect_url": r.get("redirect_url", ""),
             }
