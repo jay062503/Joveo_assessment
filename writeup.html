@@ -162,6 +162,49 @@
   .next-item .ni-title { font-weight: 700; font-size: 10pt; color: #3b0764; margin-bottom: 3px; }
   .next-item p { font-size: 9.5pt; color: #4b5563; }
 
+  /* ── Build timeline ── */
+  .timeline {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0;
+    margin: 22px 0 28px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #ddd6fe;
+  }
+  .tday {
+    padding: 14px 16px 16px;
+    position: relative;
+  }
+  .tday:not(:last-child) {
+    border-right: 1px solid #ddd6fe;
+  }
+  .tday-1 { background: #f5f3ff; }
+  .tday-2 { background: #ede9fe; }
+  .tday-3 { background: #ddd6fe; }
+  .tday-label {
+    font-size: 7.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #6d28d9;
+    margin-bottom: 3px;
+  }
+  .tday-title {
+    font-size: 10.5pt;
+    font-weight: 800;
+    color: #3b0764;
+    margin-bottom: 7px;
+    line-height: 1.2;
+  }
+  .tday ul { padding-left: 14px; margin: 0; }
+  .tday ul li {
+    font-size: 9.5pt;
+    color: #4b5563;
+    margin-bottom: 3px;
+  }
+  .tday ul li::marker { color: #7c3aed; }
+
   /* ── Footer ── */
   .footer {
     margin-top: 28px;
@@ -202,6 +245,40 @@
         <strong>LangGraph</strong> + <strong>Groq (Llama 3.3 70b)</strong> + <strong>Adzuna Jobs API</strong> &nbsp;·&nbsp;
         FastAPI &amp; Web UI &nbsp;·&nbsp; Python 3.11
       </div>
+    </div>
+  </div>
+
+  <!-- Build Timeline -->
+  <div class="timeline">
+    <div class="tday tday-1">
+      <div class="tday-label">Day 1</div>
+      <div class="tday-title">Skeleton end-to-end</div>
+      <ul>
+        <li>StateGraph + AgentState TypedDict</li>
+        <li>Clarifying pause — <code>interrupt()</code> + <code>Command(resume=…)</code></li>
+        <li>First real Adzuna fetch via <code>@tool</code> + LLM tool-calling loop</li>
+        <li>CLI wired up; <code>MemorySaver</code> checkpointer in place</li>
+      </ul>
+    </div>
+    <div class="tday tday-2">
+      <div class="tday-label">Day 2</div>
+      <div class="tday-title">Analysis and brief</div>
+      <ul>
+        <li>Batched LLM analysis (3 postings/batch, 62 s delay)</li>
+        <li>Pydantic <code>MarketBrief</code> structured output + JSON fallback</li>
+        <li>Confidence tags (High / Medium / Low) on every insight</li>
+        <li>Broaden → fetch retry loop (max 2, 30 → 90 day range)</li>
+      </ul>
+    </div>
+    <div class="tday tday-3">
+      <div class="tday-label">Day 3</div>
+      <div class="tday-title">Finish and submit</div>
+      <ul>
+        <li>Edge cases — rate-limit retries, fallback brief, BOM stripping</li>
+        <li>README, two sample runs saved to <code>samples/</code></li>
+        <li>FastAPI + Web UI with polling stepper</li>
+        <li>This write-up + demo walkthrough</li>
+      </ul>
     </div>
   </div>
 
