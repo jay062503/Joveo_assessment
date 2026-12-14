@@ -7,7 +7,6 @@ Each node takes AgentState and returns a partial state update dict.
 from __future__ import annotations
 
 import os
-import time
 import json
 import logging
 import re
@@ -21,8 +20,6 @@ from langgraph.types import interrupt
 
 from .llm import get_brief_llm, get_llm
 from .prompts import (
-    ANALYSE_SYSTEM,
-    ANALYSE_USER,
     BRIEF_SYSTEM,
     BRIEF_USER,
     CLARIFY_SYSTEM,
@@ -44,13 +41,13 @@ logger = logging.getLogger(__name__)
 
 MIN_POSTINGS = 10
 
-# Groq free-tier limits: 30 RPM and 6 000 TPM for llama-3.3-70b.
-# Each compact batch costs ~500–700 tokens in + ~300 tokens out ≈ 1 000 TPM.
-# 3 postings/batch × ceil(50/3) = 17 batches worst-case, but with 62 s delay
-# between each the token bucket always has room.  Keeping batches small also
-# means a single empty-response failure loses less data.
-BATCH_SIZE = 3
-BATCH_DELAY_SECONDS = 62  # just over 60 s so the per-minute bucket resets
+# Batch size for the analysis node.  With purely deterministic analysis
+# (no LLM calls per batch) the size only affects how much work _fallback_parse
+# does per iteration — keep it large so we iterate fewer times.
+BATCH_SIZE = 10
+
+# No inter-batch delay needed — there are no LLM calls during analysis.
+BATCH_DELAY_SECONDS = 0
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -540,121 +537,103 @@ def node_broaden(state: AgentState) -> dict:
 # ─── Skill extraction helpers ────────────────────────────────────────────────
 
 SKILL_ALIASES = {
-    "Python": [
-        "python",
-    ],
-    "SQL": [
-        "sql",
-    ],
-    "Excel": [
-        "excel",
-        "microsoft excel",
-    ],
-    "Power BI": [
-        "power bi",
-    ],
-    "Tableau": [
-        "tableau",
-    ],
-    "R": [
-        "r programming",
-        "r language",
-    ],
-    "Statistics": [
-        "statistics",
-        "statistical analysis",
-    ],
-    "Machine Learning": [
-        "machine learning",
-        " ml ",
-        "scikit-learn",
-        "sklearn",
-    ],
-    "Deep Learning": [
-        "deep learning",
-    ],
-    "Data Analysis": [
-        "data analysis",
-        "data analytics",
-    ],
-    "Data Visualization": [
-        "data visualization",
-        "data visualisation",
-    ],
-    "Pandas": [
-        "pandas",
-    ],
-    "NumPy": [
-        "numpy",
-    ],
-    "ETL": [
-        "etl",
-        "extract transform load",
-    ],
-    "AWS": [
-        "aws",
-        "amazon web services",
-    ],
-    "Azure": [
-        "azure",
-        "microsoft azure",
-    ],
-    "Google Cloud": [
-        "google cloud",
-        "gcp",
-    ],
-    "Spark": [
-        "apache spark",
-        "pyspark",
-    ],
-    "Hadoop": [
-        "hadoop",
-    ],
-    "Java": [
-        "java",
-    ],
-    "JavaScript": [
-        "javascript",
-        "node.js",
-    ],
-    "C++": [
-        "c++",
-    ],
-    "Git": [
-        "git",
-        "github",
-    ],
-    "MongoDB": [
-        "mongodb",
-    ],
-    "PostgreSQL": [
-        "postgresql",
-        "postgres",
-    ],
-    "MySQL": [
-        "mysql",
-    ],
-    "HTML/CSS": [
-        "html",
-        "css",
-    ],
-    "Communication": [
-        "communication skills",
-        "verbal communication",
-        "written communication",
-    ],
-    "Problem Solving": [
-        "problem solving",
-        "problem-solving",
-    ],
+    # ── Languages ──────────────────────────────────────────────────────────
+    "Python":           ["python"],
+    "SQL":              ["sql"],
+    "R":                ["r programming", "r language"],
+    "Java":             ["java"],
+    "JavaScript":       ["javascript", "node.js", "nodejs"],
+    "TypeScript":       ["typescript"],
+    "Scala":            ["scala"],
+    "Go":               ["golang", " go "],
+    "C++":              ["c++", "c/c++"],
+    "C#":               ["c#", ".net"],
+    "Shell":            ["bash", "shell script", "powershell"],
+
+    # ── Data & Analytics ───────────────────────────────────────────────────
+    "SQL":              ["sql", "t-sql", "pl/sql"],
+    "Excel":            ["excel", "microsoft excel"],
+    "Power BI":         ["power bi", "powerbi"],
+    "Tableau":          ["tableau"],
+    "Looker":           ["looker"],
+    "Statistics":       ["statistics", "statistical analysis", "statistical modelling"],
+    "Data Analysis":    ["data analysis", "data analytics", "business analytics"],
+    "Data Visualization": ["data visualization", "data visualisation", "dataviz"],
+    "Data Pipelines":   ["data pipeline", "data pipelines", "pipeline development"],
+    "Data Engineering": ["data engineering", "data engineer"],
+    "Data Modelling":   ["data modelling", "data modeling"],
+    "ETL":              ["etl", "extract transform load", "elt"],
+    "dbt":              ["dbt", "data build tool"],
+    "Apache Iceberg":   ["apache iceberg", "iceberg"],
+    "Apache Kafka":     ["apache kafka", "kafka"],
+    "Apache Airflow":   ["apache airflow", "airflow"],
+    "Apache Spark":     ["apache spark", "pyspark", "spark"],
+    "Hadoop":           ["hadoop", "hdfs", "hive", "hbase"],
+    "Databricks":       ["databricks"],
+    "Snowflake":        ["snowflake"],
+    "BigQuery":         ["bigquery", "google bigquery"],
+    "Redshift":         ["redshift", "amazon redshift"],
+
+    # ── ML / AI ────────────────────────────────────────────────────────────
+    "Machine Learning": ["machine learning", "scikit-learn", "sklearn"],
+    "Deep Learning":    ["deep learning", "neural network", "neural networks"],
+    "NLP":              ["nlp", "natural language processing"],
+    "Computer Vision":  ["computer vision", "opencv", "image recognition"],
+    "GenAI":            ["genai", "generative ai", "llm", "large language model",
+                         "chatgpt", "gpt-4", "claude", "gemini"],
+    "MLOps":            ["mlops", "ml ops", "model deployment", "model serving"],
+    "TensorFlow":       ["tensorflow"],
+    "PyTorch":          ["pytorch"],
+    "LangChain":        ["langchain"],
+
+    # ── Python libraries ───────────────────────────────────────────────────
+    "Pandas":           ["pandas"],
+    "NumPy":            ["numpy"],
+
+    # ── Cloud ──────────────────────────────────────────────────────────────
+    "AWS":              ["aws", "amazon web services"],
+    "Azure":            ["azure", "microsoft azure"],
+    "Google Cloud":     ["google cloud", "gcp", "google cloud platform"],
+    "Oracle Cloud":     ["oracle cloud", "oracle cloud infrastructure", "oci"],
+
+    # ── Databases ──────────────────────────────────────────────────────────
+    "PostgreSQL":       ["postgresql", "postgres"],
+    "MySQL":            ["mysql"],
+    "MongoDB":          ["mongodb"],
+    "Oracle DB":        ["oracle database", "oracle db", "pl/sql"],
+    "Redis":            ["redis"],
+    "Elasticsearch":    ["elasticsearch", "elastic search"],
+
+    # ── DevOps / Infra ─────────────────────────────────────────────────────
+    "Git":              ["git", "github", "gitlab", "bitbucket"],
+    "Docker":           ["docker", "containerization", "containers"],
+    "Kubernetes":       ["kubernetes", "k8s"],
+    "CI/CD":            ["ci/cd", "jenkins", "github actions", "gitlab ci"],
+    "Terraform":        ["terraform", "infrastructure as code"],
+
+    # ── Web / APIs ─────────────────────────────────────────────────────────
+    "HTML/CSS":         ["html", "css"],
+    "REST APIs":        ["rest api", "restful", "api development", "openapi"],
+    "GraphQL":          ["graphql"],
+
+    # ── Product / Domain ───────────────────────────────────────────────────
+    "Product Management": ["product management", "product manager", "product owner"],
+    "Agile":            ["agile", "scrum", "kanban", "jira"],
+    "Finance":          ["finance", "financial analysis", "financial modelling"],
+    "Digital":          ["digital transformation", "digital strategy"],
+    "Migration":        ["migration", "data migration", "cloud migration"],
+
+    # ── Soft skills ────────────────────────────────────────────────────────
+    "Communication":    ["communication skills", "verbal communication",
+                         "written communication", "stakeholder communication"],
+    "Problem Solving":  ["problem solving", "problem-solving", "analytical thinking"],
 }
 
 
 def _extract_skills_from_posting(posting: dict) -> list[str]:
     """
-    Extract known skills from the available posting text.
-
-    This is a deterministic fallback, not an LLM-generated classification.
+    Extract known skills from the available posting text deterministically.
+    Uses word-boundary guards for short / ambiguous aliases.
     """
     searchable_fields = [
         posting.get("title", ""),
@@ -665,22 +644,22 @@ def _extract_skills_from_posting(posting: dict) -> list[str]:
     text = " ".join(str(value) for value in searchable_fields)
     text = f" {text.lower()} "
 
+    # Single-word aliases that need word boundaries to avoid false matches.
+    SHORT = {"r", "go", "ml", "sql", "aws", "git", "java", "scala",
+             "redis", "kafka", "spark", "dbt", "hive"}
+
     found = []
 
     for skill, aliases in SKILL_ALIASES.items():
         for alias in aliases:
-            alias = alias.lower()
+            alias_lower = alias.lower().strip()
 
-            # Use word boundaries for short aliases to avoid false matches.
-            if alias.strip() in {"r", "ml", "sql", "aws", "git", "java"}:
-                pattern = r"(?<![a-z0-9+#])" + re.escape(alias.strip())
-                pattern += r"(?![a-z0-9+#])"
-
+            if alias_lower in SHORT:
+                pattern = r"(?<![a-z0-9+#\-])" + re.escape(alias_lower) + r"(?![a-z0-9+#\-])"
                 if re.search(pattern, text):
                     found.append(skill)
                     break
-
-            elif alias in text:
+            elif alias_lower in text:
                 found.append(skill)
                 break
 
@@ -768,24 +747,20 @@ def _chunk(lst: list, size: int) -> list[list]:
 
 def node_analyse(state: AgentState) -> dict:
     """
-    Analyse postings in small batches and merge the results.
+    Extract skills, employers, salaries and dates from postings
+    using the deterministic fallback parser — no LLM calls.
 
-    Improvements:
-    - Sends compact posting data instead of entire API responses.
-    - Limits each batch to BATCH_SIZE postings.
-    - Adds a delay between batches to reduce TPM pressure.
-    - Handles malformed LLM JSON.
-    - Extracts skills, employers, dates and salaries locally if a batch fails.
-    - Preserves the existing analysis state structure.
+    Why: The LLM added ~17 minutes of rate-limit sleep (17 batches × 62 s)
+    for work that regex + a lookup table does accurately in milliseconds.
+    The LLM's value is in writing the brief narrative, not in parsing JSON
+    it was just handed.  All LLM analysis calls are therefore removed here;
+    the brief node still uses the LLM for the final write-up.
     """
     postings = state.get("postings", [])
     errors: list[str] = list(state.get("error_log", []))
 
     if not postings:
-        errors.append(
-            "No postings to analyse; brief will note data scarcity"
-        )
-
+        errors.append("No postings to analyse; brief will note data scarcity")
         return {
             "analysis": {
                 "skills": {},
@@ -798,162 +773,46 @@ def node_analyse(state: AgentState) -> dict:
             "error_log": errors,
         }
 
-    llm = get_llm()
-    batches = _chunk(postings, BATCH_SIZE)
-
     merged_skills: Counter = Counter()
     merged_employers: Counter = Counter()
-
     all_salary_values: list[float] = []
     all_dates: list[str] = []
 
-    salary_period = "annual"
+    # Single deterministic pass — no network calls, no sleeping.
+    _fallback_parse(
+        postings,
+        merged_skills,
+        merged_employers,
+        all_salary_values,
+        all_dates,
+    )
 
-    for batch_index, batch in enumerate(batches):
-        # Avoid sending unnecessary API fields and long descriptions.
-        compact_batch = [
-            _compact_posting(posting)
-            for posting in batch
-        ]
-
-        batch_json = json.dumps(
-            compact_batch,
-            default=str,
-            ensure_ascii=False,
-        )
-
-        messages = [
-            SystemMessage(content=ANALYSE_SYSTEM),
-            HumanMessage(
-                content=ANALYSE_USER.format(
-                    n=len(compact_batch),
-                    postings_json=batch_json,
-                )
-            ),
-        ]
-
-        # Retry up to 2 times on empty-response / rate-limit errors.
-        # Each retry waits 65 s so the per-minute token bucket fully resets.
-        batch_succeeded = False
-        last_exc: Exception | None = None
-
-        for attempt in range(3):
-            if attempt > 0:
-                wait = 65
-                logger.info(
-                    "Batch %s/%s retry %s — waiting %ds for rate-limit reset",
-                    batch_index + 1, len(batches), attempt, wait,
-                )
-                time.sleep(wait)
-
-            try:
-                result = _invoke_json(messages, llm)
-
-                if not isinstance(result, dict):
-                    raise ValueError(
-                        "Expected a JSON object from the analysis model"
-                    )
-
-                _safe_counter_update(
-                    merged_skills,
-                    result.get("skills", {}),
-                )
-
-                _safe_counter_update(
-                    merged_employers,
-                    result.get("employers", {}),
-                )
-
-                all_salary_values.extend(
-                    _safe_float_list(
-                        result.get("salary_values", [])
-                    )
-                )
-
-                posting_dates = result.get("posting_dates", [])
-
-                if isinstance(posting_dates, list):
-                    all_dates.extend(
-                        str(date)[:10]
-                        for date in posting_dates
-                        if date
-                    )
-
-                if result.get("salary_period"):
-                    salary_period = str(result["salary_period"])
-
-                logger.info(
-                    "Analysis batch %s/%s completed (attempt %s)",
-                    batch_index + 1, len(batches), attempt + 1,
-                )
-
-                batch_succeeded = True
-                break
-
-            except Exception as exc:
-                last_exc = exc
-                logger.warning(
-                    "Analysis batch %s/%s attempt %s failed: %s",
-                    batch_index + 1, len(batches), attempt + 1, exc,
-                )
-
-        if not batch_succeeded:
-            error_message = (
-                f"Analysis batch {batch_index + 1} error: {last_exc}"
-            )
-            errors.append(error_message)
-            logger.warning(
-                "Analysis batch %s/%s failed after all retries — using fallback",
-                batch_index + 1, len(batches),
-            )
-            # Recover useful information without the LLM.
-            _fallback_parse(
-                batch,
-                merged_skills,
-                merged_employers,
-                all_salary_values,
-                all_dates,
-            )
-
-        # Pause between batches (not after the final one).
-        if batch_index < len(batches) - 1:
-            logger.info(
-                "Waiting %s seconds before next analysis batch",
-                BATCH_DELAY_SECONDS,
-            )
-            time.sleep(BATCH_DELAY_SECONDS)
-
-    # Add salary values from the original posting fields only when the
-    # analysis/fallback process did not recover any salary values.
-    #
-    # This avoids counting the same salary values twice.
+    # Pull salary figures directly from posting fields in case the
+    # description text didn't contain them.
     if not all_salary_values:
         for posting in postings:
             for key in ("salary_min", "salary_max"):
                 value = posting.get(key)
-
                 if value is not None:
                     try:
                         salary = float(value)
-
                         if salary > 0:
                             all_salary_values.append(salary)
-
                     except (TypeError, ValueError):
                         pass
 
     analysis = {
         "skills": dict(merged_skills),
         "salary_values": all_salary_values,
-        "salary_period": salary_period,
+        "salary_period": "annual",
         "employers": dict(merged_employers),
         "posting_dates": all_dates,
         "total": len(postings),
     }
 
     logger.info(
-        "Analysis completed: %s postings, %s skills, "
-        "%s employers, %s salary values",
+        "Analysis completed (deterministic): %s postings, "
+        "%s skills, %s employers, %s salary values",
         len(postings),
         len(merged_skills),
         len(merged_employers),
